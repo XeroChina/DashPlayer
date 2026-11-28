@@ -195,6 +195,120 @@ const adhocResignMacApp = async (packageResult: { platform: string; outputPaths:
     }
 };
 
+/**
+ * 把一个目录整体拷贝到目标位置，支持跨盘（rename 失败时退化为递归 copy）。
+ * @param src 源目录路径。
+ * @param dest 目标目录路径。
+ */
+const moveDirectory = async (src: string, dest: string): Promise<void> => {
+    try {
+        await fs.rename(src, dest);
+    } catch {
+        // 跨盘或 rename 不支持时退化为 copy + rm
+        await fs.cp(src, dest, { recursive: true });
+        await fs.rm(src, { recursive: true, force: true });
+    }
+};
+
+/**
+ * 把便携版目录打 zip。
+ *
+ * Windows 用 PowerShell 的 Compress-Archive，其他平台用系统 zip 命令。
+ * 打包完成后产物会被追加到 maker 的 artifacts 列表，随正常安装包一起发布。
+ *
+ * @param portableDir 便携版目录（含 launcher、Program/、portable 标志）。
+ * @param outputZip 最终 zip 文件路径。
+ */
+const zipPortableDirectory = async (portableDir: string, outputZip: string): Promise<void> => {
+    if (process.platform === 'win32') {
+        // PowerShell：目录内容作为 zip 根，保持扁平结构
+        await execFileAsync('powershell.exe', [
+            '-NoProfile', '-Command',
+            `Compress-Archive -Path '${path.join(portableDir, '*')}' -DestinationPath '${outputZip}' -Force`,
+        ]);
+    } else {
+        // zip：在便携版目录内执行，让内容直接成为 zip 根
+        await execFileAsync('zip', ['-r', outputZip, '.'], { cwd: portableDir });
+    }
+};
+
+/**
+ * 为指定平台架构构建便携版 zip。
+ *
+ * 目录布局：
+ *   DashPlayer/
+ *   ├── dashplayer.exe      (launcher)
+ *   ├── portable            (空标志文件)
+ *   ├── Data/               (首次启动时自动创建)
+ *   └── Program/
+ *       ├── dashplayer.exe  (真正的 Electron 应用)
+ *       └── resources/...
+ *
+ * @param platform 目标平台（'win32'）。
+ * @param arch 目标架构（'x64'）。
+ * @param version 应用版本号。
+ * @returns 便携版 zip 路径；未构建（缺少 launcher 等）时返回 null。
+ */
+const buildPortableZip = async (platform: string, arch: string, version: string): Promise<string | null> => {
+    // 便携版当前只支持 Windows（launcher 是 .NET 自包含 exe）
+    if (platform !== 'win32') {
+        return null;
+    }
+
+    // electron-packager 输出目录，结构就是完整的应用
+    const appDirName = `${packageJson.name}-${platform}-${arch}`;
+    const appDir = path.resolve('out', appDirName);
+    if (!await pathExists(appDir)) {
+        console.log(`[portable] electron-packager 输出目录不存在，跳过便携版：${appDir}`);
+        return null;
+    }
+
+    // launcher.exe 来自 tools/launcher 的 dotnet publish 产物
+    // CI 流程会先执行 dotnet publish，产物路径与此处一致
+    const launcherCandidates = [
+        path.resolve('tools/launcher/bin/Release/net8.0/win-x64/publish/dashplayer.exe'),
+        path.resolve('tools/launcher/publish/dashplayer.exe'),
+        path.resolve('tools/launcher/dashplayer.exe'),
+    ];
+    let launcherPath: string | null = null;
+    for (const candidate of launcherCandidates) {
+        if (await pathExists(candidate)) {
+            launcherPath = candidate;
+            break;
+        }
+    }
+    if (!launcherPath) {
+        console.log(`[portable] launcher.exe 不存在，跳过便携版构建。期望位置之一：\n${launcherCandidates.join('\n')}`);
+        return null;
+    }
+
+    // 构建临时便携版目录
+    const portableStagingDir = path.resolve('out', `portable-staging-${platform}-${arch}`);
+    await fs.rm(portableStagingDir, { recursive: true, force: true });
+    await fs.mkdir(portableStagingDir, { recursive: true });
+
+    // Program/ 子目录放完整 Electron 应用
+    const programDir = path.join(portableStagingDir, 'Program');
+    await moveDirectory(appDir, programDir);
+    console.log(`[portable] 应用 -> ${path.relative('out', programDir)}`);
+
+    // launcher 放根目录
+    await fs.copyFile(launcherPath, path.join(portableStagingDir, 'dashplayer.exe'));
+
+    // 创建空的 portable 标志文件
+    await fs.writeFile(path.join(portableStagingDir, 'portable'), '');
+
+    // 打 zip
+    const zipPath = path.resolve('out', `DashPlayer-${version}-${arch}-portable.zip`);
+    await zipPortableDirectory(portableStagingDir, zipPath);
+    console.log(`[portable] 便携版已构建：${zipPath}`);
+
+    // 清理临时目录
+    await fs.rm(portableStagingDir, { recursive: true, force: true });
+
+    return zipPath;
+};
+
 const config: ForgeConfig = {
     packagerConfig: {
         // `@electron-forge/plugin-vite` defaults to packaging only `/.vite/**`.
@@ -442,6 +556,12 @@ const config: ForgeConfig = {
                         result.artifacts[i] = newPath;
                         console.log(`Renamed MSI: ${oldPath} -> ${newPath}`);
                     }
+                }
+
+                // 为 Windows 构建便携版 zip，追加到 artifacts 一起发布
+                const portableZip = await buildPortableZip(result.platform, result.arch, version);
+                if (portableZip) {
+                    result.artifacts.push(portableZip);
                 }
             }
             return makeResults;
