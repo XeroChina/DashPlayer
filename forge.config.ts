@@ -256,7 +256,9 @@ const buildPortableZip = async (platform: string, arch: string, version: string)
     }
 
     // electron-packager 输出目录，结构就是完整的应用
-    const appDirName = `${packageJson.name}-${platform}-${arch}`;
+    // electron-packager 输出目录名 = productName || name（package.json 里 productName: "DashPlayer"）
+    const productName = (packageJson as any).productName || packageJson.name;
+    const appDirName = `${productName}-${platform}-${arch}`;
     const appDir = path.resolve('out', appDirName);
     if (!await pathExists(appDir)) {
         console.log(`[portable] electron-packager 输出目录不存在，跳过便携版：${appDir}`);
@@ -438,7 +440,7 @@ const config: ForgeConfig = {
             // install.gif 即按此约定生成：8 帧 × 250ms，325×339，四角透明。
             loadingGif: './assets/icons/install.gif',
             setupIcon: './assets/icons/icon.ico',
-            iconUrl: 'https://raw.githubusercontent.com/solidSpoon/DashPlayer/master/assets/icons/icon.ico',
+            iconUrl: 'https://raw.githubusercontent.com/XeroChina/DashPlayer/main/assets/icons/icon.ico',
         }),
         // DMG 窗口尺寸由 1x 背景图的像素尺寸决定（appdmg 读 background.png 的宽高当窗口大小，
         // background@2x.png 仅用于 retina 渲染），因此下面两个图标坐标用的就是背景图那套 640x500 坐标，
@@ -492,7 +494,7 @@ const config: ForgeConfig = {
         new MakerWix({
             name: 'DashPlayer',
             description: 'A video player for English learning',
-            manufacturer: 'solidSpoon',
+            manufacturer: 'XeroChina',
             version: packageJson.version,
             icon: './assets/icons/icon.ico',
             exe: 'dashplayer.exe',
@@ -523,7 +525,7 @@ const config: ForgeConfig = {
         {
             name: '@electron-forge/publisher-github',
             config: {
-                repository: { owner: 'solidSpoon', name: 'DashPlayer' },
+                repository: { owner: 'XeroChina', name: 'DashPlayer' },
             },
         },
     ],
