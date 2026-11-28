@@ -1,3 +1,7 @@
+// 便携模式初始化必须在任何业务模块之前执行——simple-logger.ts、db.ts 等
+// 在模块加载时就会读取 userData 路径，这里先 setPath 才能让它们拿到正确的值。
+import '@/backend/startup/initPortable';
+
 import 'dotenv/config';
 import 'reflect-metadata';
 import type LocalAiService from '@/backend/services/LocalAiService';

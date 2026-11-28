@@ -2,12 +2,16 @@ import path from 'path';
 import fs from 'fs/promises';
 import { app } from 'electron';
 import { getEnvironmentSuffix } from '@/backend/utils/runtimeEnv';
+import { getPortableDataDir } from '@/backend/startup/initPortable';
 import StrUtil from '@/common/utils/str-util';
 import type { StorageStatusVO } from '@/common/types/vo/StorageStatusVO';
 import { StorageDirectoryTarget } from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 
 const DEFAULT_STORAGE_FOLDER_NAME = 'DashPlayer';
 const DEFAULT_COLLECTION = 'default';
+
+/** 便携模式下外部存储根目录相对于 Data 目录的子目录名。 */
+const PORTABLE_STORAGE_SUBDIR = 'storage';
 
 /**
  * 路径访问检查类型。
@@ -61,7 +65,13 @@ export interface StorageAccessStatus {
 export function resolveStorageRootPath(configuredPath?: string | null): string {
     let rawPath = configuredPath;
     if (StrUtil.isBlank(rawPath)) {
-        rawPath = path.join(app.getPath('documents'), DEFAULT_STORAGE_FOLDER_NAME);
+        // 便携模式下，默认外部存储也收敛到应用内 Data/storage/
+        const portableDataDir = getPortableDataDir();
+        if (portableDataDir) {
+            rawPath = path.join(portableDataDir, PORTABLE_STORAGE_SUBDIR, DEFAULT_STORAGE_FOLDER_NAME);
+        } else {
+            rawPath = path.join(app.getPath('documents'), DEFAULT_STORAGE_FOLDER_NAME);
+        }
     }
 
     const dirName = path.basename(rawPath);
