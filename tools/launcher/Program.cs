@@ -51,7 +51,8 @@ internal static class Program
         };
 
         // 继承当前进程的所有环境变量，便携模式再注入两个标记
-        foreach (var kv in Environment.GetEnvironmentVariables())
+        // Environment.GetEnvironmentVariables() 返回非泛型 IDictionary，需显式 DictionaryEntry
+        foreach (System.Collections.DictionaryEntry kv in Environment.GetEnvironmentVariables())
         {
             startInfo.Environment[kv.Key.ToString()] = kv.Value?.ToString();
         }
