@@ -77,6 +77,10 @@ jobs:
         if: matrix.os.name == 'windows'
         shell: cmd
         run: call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 && yarn install --frozen-lockfile
+      - name: Build portable launcher (Windows only)
+        if: matrix.os.name == 'windows'
+        # 把 C# launcher 打成单文件自包含 exe，产物路径与 forge.config.ts 的 launcherCandidates 对齐
+        run: dotnet publish tools/launcher/DashPlayerLauncher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o tools/launcher/bin/Release/net8.0/win-x64/publish
       - name: Publish app
         if: matrix.os.name != 'windows'
         env:

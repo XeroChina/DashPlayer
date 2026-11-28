@@ -114,3 +114,10 @@ worktrees/
 ios/build/
 ios/build-sim/
 ios/DashPlayerMobile.xcodeproj/
+
+# C# launcher 构建产物
+tools/launcher/bin/
+tools/launcher/obj/
+
+# 本地便携模式测试数据（防止误提交用户数据）
+Data/
