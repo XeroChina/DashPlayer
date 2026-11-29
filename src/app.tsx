@@ -18,13 +18,13 @@ import toast, { Toaster as HotToaster, type Toast } from 'react-hot-toast';
 import RendererToastHost from '@/fronted/components/shared/toasts/RendererToastHost';
 
 import TranscriptPage from '@/fronted/features/transcript/TranscriptPage';
-import SplitPage from '@/fronted/features/split/SplitPage';
 import GlobalShortCut from '@/fronted/components/shared/shortcuts/GlobalShortCut';
 import RepairPage from '@/fronted/features/repair/RepairPage';
 import Eb from '@/fronted/components/shared/common/Eb';
 import FavouritePage from '@/fronted/features/favourite/FavouritePage';
 import VideoLearningPage from '@/fronted/features/video-learning/VideoLearningPage';
 import DubbingExportPage from '@/fronted/features/dubbing/DubbingExportPage';
+import DownloadPage from '@/fronted/features/download/DownloadPage';
 import { OnboardingView } from '@/fronted/features/onboarding/OnboardingView';
 import { getOnboardingCompletedVersion } from '@/fronted/features/onboarding/onboardingApi';
 import { MigrationFailureGate } from '@/fronted/features/migration-failure/MigrationFailureGate';
@@ -175,10 +175,6 @@ export const App = () => {
                                         element={<Eb key="favorite"><FavouritePage /></Eb>}
                                     />
                                     <Route
-                                        path="split"
-                                        element={<Eb key="split"><SplitPage /></Eb>}
-                                    />
-                                    <Route
                                         path="repair"
                                         element={<Eb key="repair"><RepairPage /></Eb>}
                                     />
@@ -189,6 +185,10 @@ export const App = () => {
                                     <Route
                                         path="dubbing"
                                         element={<Eb key="dubbing"><DubbingExportPage /></Eb>}
+                                    />
+                                    <Route
+                                        path="download"
+                                        element={<Eb key="download"><DownloadPage /></Eb>}
                                     />
                                     <Route path="about" element={<Navigate to="/settings/about" replace />} />
                                     <Route

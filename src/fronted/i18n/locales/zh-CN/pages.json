@@ -92,37 +92,6 @@
         "forceApplied": "已强制重做 {{count}} 个文件",
         "forceAppliedPartial": "已强制重做 {{done}} 个；另有 {{skipped}} 个不支持这种做法，未处理"
     },
-    "sentenceSplitter": {
-        "title": "切分长视频",
-        "description": "按时间戳将长视频与对应字幕切分为独立学习小节",
-        "inputLabel": "切分配置",
-        "inputPlaceholder": "每行输入一个时间戳和标题，例如：00:01:30 章节标题",
-        "filesLabel": "视频文件",
-        "clickToSelect": "点击选择文件",
-        "loadExample": "载入示例配置",
-        "aiFormat": "使用 AI 整理格式",
-        "selectFile": "选择文件",
-        "splitAll": "开始切分",
-        "splitting": "切分中...",
-        "splitSuccess": "切分完成",
-        "splitFailed": "切分失败",
-        "tabs": {
-            "preview": "效果预览",
-            "quickSelect": "快捷选择"
-        },
-        "preview": {
-            "startTime": "开始时间",
-            "endTime": "结束时间",
-            "title": "标题",
-            "empty": "暂无切分配置，请在左侧输入时间戳",
-            "shortDuration": "片段时长小于 1 分钟",
-            "unnamed": "(未命名字段)"
-        },
-        "videoSuffix": "(视频)",
-        "subtitleSuffix": "(字幕)",
-        "aiFormatFailed": "AI 整理失败",
-        "aiFormatParseFailed": "AI 整理结果无法解析，请重试"
-    },
     "subtitleWorkspace": {
         "title": "视频字幕生成",
         "description": "基于 AI 语音识别，为视频自动生成高精度时间轴字幕",
@@ -131,6 +100,7 @@
         "importSectionDesc": "选择本地媒体文件或已浏览的项目添加至转录队列",
         "queueSectionTitle": "任务队列",
         "queueSectionDesc": "管理视频转录任务与实时进度",
+        "queueSummary": "共 {{count}} 项",
         "table": {
             "videoColumn": "视频",
             "statusColumn": "状态",
@@ -143,7 +113,7 @@
             "initializing": "初始化中...",
             "processing": "转录处理中...",
             "done": "已完成",
-            "doneWithDuration": "已完成（耗时 {{duration}}s）",
+            "doneWithDuration": "已完成 · {{duration}}",
             "cancelled": "已取消",
             "failed": "转录失败",
             "unknown": "未知状态",
@@ -151,8 +121,13 @@
         },
         "actions": {
             "transcribe": "转录",
+            "retry": "重试",
+            "retranscribe": "重新转录",
+            "playVideo": "去播放",
+            "startAll": "全部开始",
             "delete": "删除",
             "cancel": "取消",
+            "clear": "清空",
             "cancelledMessage": "转录任务已取消"
         }
     },
@@ -177,7 +152,27 @@
         "cancel": "取消",
         "cleared": "已清除该视频的配音",
         "clearFailed": "清除失败，请重试",
-        "loadFailed": "加载配音列表失败"
+        "loadFailed": "加载配音列表失败",
+        "preview": {
+            "totalSentences": "共 {{count}} 句字幕",
+            "pickSentenceHint": "点击下方句子播放，已配音句子会自动播放你的配音",
+            "playingDubbed": "正在播放你的配音",
+            "play": "播放",
+            "pause": "暂停",
+            "repeat": "重听本句",
+            "tabDubbed": "已配音 ({{count}})",
+            "tabAll": "全部字幕 ({{count}})",
+            "emptyDubbed": "该视频暂无已录制的配音",
+            "sentenceFallback": "第 {{index}} 句（未匹配到字幕文本）",
+            "playTake": "试听录音",
+            "stopTake": "停止试听",
+            "clearSentence": "删除本句配音",
+            "sentenceCleared": "已删除该句配音",
+            "speedUpHint": "录音超出该句 {{over}}s，预览与导出将自动 {{rate}}x 加速",
+            "omittedCount": "已省略 {{count}} 句未配音字幕",
+            "noSubtitle": "该配音记录未关联字幕文件，无法展示全部字幕",
+            "subtitleLoadFailed": "字幕文件加载失败，请检查文件是否仍存在"
+        }
     },
     "videoLearning": {
         "playbackGuide": "点击上方片段开始播放"

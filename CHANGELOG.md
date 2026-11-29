@@ -2,6 +2,68 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.23.0](https://github.com/solidSpoon/DashPlayer/compare/v6.22.1...v6.23.0) (2026-11-29)
+
+
+### Features
+
+* replace legacy sentence chat with Pi learning workspace ([5093efe](https://github.com/solidSpoon/DashPlayer/commit/5093efe0c7ac2e13423f06a1bb6e5dbe4e97aa6b))
+* replace legacy sentence chat with Pi learning workspace ([742af3c](https://github.com/solidSpoon/DashPlayer/commit/742af3c4d188fb72b63819e97590cdaf034f1219))
+
+## [6.22.1](https://github.com/solidSpoon/DashPlayer/compare/v6.22.0...v6.22.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **player:** 改用视频帧回调驱动背景环境光，消除画面同步延迟 ([6680bdf](https://github.com/solidSpoon/DashPlayer/commit/6680bdf098e54596e292124811165bd932b82cb8))
+* **player:** 改用视频帧回调驱动背景环境光，消除画面同步延迟 ([bdab371](https://github.com/solidSpoon/DashPlayer/commit/bdab37120886accae732345349bd22816a3345aa))
+
+## [6.22.0](https://github.com/solidSpoon/DashPlayer/compare/v6.21.0...v6.22.0) (2026-11-28)
+
+
+### Features
+
+* redesign dubbing export page with two-column preview ([62f39c9](https://github.com/solidSpoon/DashPlayer/commit/62f39c9fef84cd14aaaf7c0a6c8f972a8fbbf0b0))
+* redesign dubbing export page with two-column preview ([c6b96b2](https://github.com/solidSpoon/DashPlayer/commit/c6b96b2d71e162ef6d3f764e3e1575b679046533))
+
+## [6.21.0](https://github.com/solidSpoon/DashPlayer/compare/v6.20.0...v6.21.0) (2026-11-28)
+
+
+### Features
+
+* **transcript:** 新增任务队列一键清空并升级为现代卡片流布局 ([1cb87c7](https://github.com/solidSpoon/DashPlayer/commit/1cb87c72575dd8abb2f16b5e83f8b4307b4b419e))
+* **transcript:** 新增任务队列一键清空并升级为现代卡片流布局 ([88ed4e3](https://github.com/solidSpoon/DashPlayer/commit/88ed4e360e40187b7c5917642e086d96469b6962))
+
+
+### Bug Fixes
+
+* **player:** 改用节流尾调用执行切句跳转并微调长按节奏 ([5710fd2](https://github.com/solidSpoon/DashPlayer/commit/5710fd2074d11616749cba5420fe061057bd362b))
+* **player:** 改用节流尾调用执行切句跳转并微调长按节奏 ([f1cd3ef](https://github.com/solidSpoon/DashPlayer/commit/f1cd3effd045fa4c59e177ec55a5d6b5bde4ead9))
+* 修复无声片段与音频切片导致的字幕生成失败 ([469788d](https://github.com/solidSpoon/DashPlayer/commit/469788d06ea3f7c68c403346beaa4162febce8bb))
+* 修复无声片段与音频切片导致的字幕生成失败 ([6bed87a](https://github.com/solidSpoon/DashPlayer/commit/6bed87a8fdc924811b822b3b32e960c7bc9769de))
+
+## [6.20.0](https://github.com/solidSpoon/DashPlayer/compare/v6.19.1...v6.20.0) (2026-11-28)
+
+
+### Features
+
+* add pi-agent based video download workspace and runtime manager ([0428ee6](https://github.com/solidSpoon/DashPlayer/commit/0428ee65951343b7df30a2493e02fa9a8f2ee1b6))
+* add pi-agent based video download workspace and runtime manager ([ef13938](https://github.com/solidSpoon/DashPlayer/commit/ef13938625d30b48ec269f5ac0261d6b25b4aa7f))
+* **download:** 优化下载提示词、交互提问卡片与启动页快捷入口 ([ac81bf6](https://github.com/solidSpoon/DashPlayer/commit/ac81bf617404340b686447fd33662b968803a82f))
+* **settings:** 为视频下载 Agent 新增独立云端模型配置 ([2484ed5](https://github.com/solidSpoon/DashPlayer/commit/2484ed5021b2953d6a70b20a4571adcc204793ff))
+
+
+### Bug Fixes
+
+* **app:** 修复 Windows 关闭应用时弹出倒计时终端窗口 ([ed07a0f](https://github.com/solidSpoon/DashPlayer/commit/ed07a0f6b64cd0e767303ebdbd14ecfe40353686))
+* **app:** 修复 Windows 关闭应用时弹出倒计时终端窗口 ([79ea207](https://github.com/solidSpoon/DashPlayer/commit/79ea2071c87137d6d9a0a31a9ace072d4405a9eb))
+* **download:** 修复首条用户气泡重复、长链接溢出与侧栏悬停抖动 ([d361795](https://github.com/solidSpoon/DashPlayer/commit/d3617951203db41bf5a079f1fab9687c1c84aba4))
+* **download:** 补齐 Pi 子进程退出清理与 Windows 兼容 ([112ec47](https://github.com/solidSpoon/DashPlayer/commit/112ec474adc397eb1b7123a23a853bced2691ab8))
+* navigate to /settings/resources when agent runtime is missing ([28904eb](https://github.com/solidSpoon/DashPlayer/commit/28904eb8e30133780f4a2cdc0b991a8111eb1f84))
+* **player:** 优化 Windows 切句跳转卡顿与长按切句手感 ([63c4b71](https://github.com/solidSpoon/DashPlayer/commit/63c4b71f1153b5ce841ff6ea9591822bd05a9c4b))
+* **player:** 优化 Windows 切句跳转卡顿与长按切句手感 ([0059795](https://github.com/solidSpoon/DashPlayer/commit/00597950e3a5d58f6342cfb67e1e74b4ff73e64d))
+* replace fixed 60s download timeout with inactivity timeout and retries ([fd9a39b](https://github.com/solidSpoon/DashPlayer/commit/fd9a39baa9a6931847c18f3514727eb595121b0c))
+
 ## [6.19.1](https://github.com/solidSpoon/DashPlayer/compare/v6.19.0...v6.19.1) (2026-11-08)
 
 

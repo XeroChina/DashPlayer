@@ -13,9 +13,8 @@
         "allowJs": true,
         "skipLibCheck": true,
         "esModuleInterop": true,
-        "noImplicitAny": true,
+        "noEmit": true,
         "sourceMap": true,
-        "outDir": "dist",
         "moduleResolution": "bundler",
         "resolveJsonModule": true,
         "jsx": "react-jsx",
@@ -29,10 +28,10 @@
         "src",
         "qa",
         "vite.*.config.ts",
-        "vitest.config.ts",
+        "vitest.config.mts",
         "forge.config.ts",
         "drizzle.config.ts",
         "forge.env.d.ts"
     ],
-    "exclude": ["my-new-app", "dist", "out", ".vite", "node_modules"]
+    "exclude": ["dist", "out", ".vite", "node_modules"]
 }

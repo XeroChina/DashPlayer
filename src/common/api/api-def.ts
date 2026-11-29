@@ -7,7 +7,6 @@ import type { MigrationFailureDetail } from '@/common/contracts/migration-failur
 import type { GpuAcceleration } from '@/common/contracts/system-info';
 import type { SubtitleResolution } from '@/common/contracts/subtitle-resolution';
 import type {OpenAIDictionaryResult} from '@/common/types/DictionaryResult';
-import type {ChapterParseResult} from '@/common/types/chapter-result';
 import type {SrtSentence, Sentence} from '@/common/types/SentenceC';
 import type {SentenceStruct} from '@/common/types/SentenceStruct';
 import type {WindowState} from '@/common/types/Types';
@@ -31,18 +30,6 @@ import type {ClipMeta, OssBaseMeta} from '@/common/types/clipMeta';
 import type WatchHistoryVO from '@/common/types/WatchHistoryVO';
 import type {VideoLearningClipPage} from '@/common/types/vo/VideoLearningClipVO';
 import type { GlobalVideoLearningClipQueueStatusVO, VideoLearningClipStatusVO } from '@/common/types/vo/VideoLearningClipStatusVO';
-import type { SentenceVocabularyVO } from '@/common/types/vo/SentenceVocabularyVO';
-import type {
-    ChatSessionCloseParams,
-    ChatSessionCreateParams,
-    ChatSessionCreateResult,
-    ChatSessionStopParams,
-    ChatSendMessageParams,
-    ChatSendMessageResult,
-    CompleteSentenceParams,
-    CompleteSentenceResult,
-} from '@/common/types/chat';
-import type { AnalysisStartParams, AnalysisStartResult } from '@/common/types/analysis';
 import type {
     ServiceCredentialSettingDetailVO,
     ServiceCredentialSettingSaveVO,
@@ -66,7 +53,24 @@ import type { ModelInstallationStatusVO } from '@/common/types/vo/model-installa
 import type { VideoInfo } from '@/common/types/video-info';
 import type { StorageStatusVO } from '@/common/types/vo/StorageStatusVO';
 import type { TranscriptTask } from '@/common/contracts/transcript/transcript-task';
-import type { DubbingExportStatus, DubbingLibraryEntry, DubbingManifest, DubbingTakeVO } from '@/common/contracts/dubbing';
+import type { DubbingExportStatus, DubbingLibraryEntry, DubbingManifest, DubbingPreview, DubbingTakeVO } from '@/common/contracts/dubbing';
+import type { PiRuntimeStatusVO } from '@/common/contracts/pi-runtime';
+import type {
+    PiDownloadContextVO,
+    PiDownloadSendMessageRequest,
+    PiDownloadSessionActionRequest,
+    PiDownloadSessionDetailVO,
+    PiDownloadSessionVO,
+    PiDownloadStartRequest,
+} from '@/common/contracts/pi-download';
+import type {
+    PiLearningContextVO,
+    PiLearningSendMessageRequest,
+    PiLearningSendMessageResponse,
+    PiLearningSessionActionRequest,
+    PiLearningSessionDetailVO,
+    PiLearningSessionVO,
+} from '@/common/contracts/pi-learning';
 
 /** 跨进程请求与返回值契约。 */
 interface ApiDefinition {
@@ -86,13 +90,13 @@ interface ApiDefinition {
 // 定义额外的接口
 interface AiFuncDef {
     'ai-func/tts': { params: string, return: string };
-    'ai-func/format-split': { params: string, return: number };
 }
 
 interface TranscriptDef {
     'transcript/list': { params: void, return: TranscriptTask[] };
     'transcript/enqueue': { params: { filePath: string }, return: TranscriptTask };
     'transcript/remove': { params: { filePath: string }, return: void };
+    'transcript/clear': { params: void, return: void };
     'transcript/start': { params: { filePath: string; currentPosition?: number }, return: 'started' | 'model_missing' };
     'transcript/update-demand': { params: { filePath: string; currentPosition: number }, return: void };
     'transcript/session-snapshot': { params: { filePath: string }, return: { sessionId: string; sentences: Sentence[] } | null };
@@ -210,21 +214,6 @@ interface AiTransDef {
     'ai-trans/test-new-flow': { params: void, return: void };
 }
 
-interface ChatDef {
-    'chat/session/create': { params: ChatSessionCreateParams, return: ChatSessionCreateResult };
-    'chat/session/close': { params: ChatSessionCloseParams, return: void };
-    'chat/session/stop': { params: ChatSessionStopParams, return: void };
-    'chat/send-message': { params: ChatSendMessageParams, return: ChatSendMessageResult };
-    /** 补全被换行截断的字幕为完整句；仅云端整句学习启用时可用。 */
-    'chat/complete-sentence': { params: CompleteSentenceParams, return: CompleteSentenceResult };
-    /** 整句讲解当前是否可用（功能已启用且云端模型已配好），供学习页决定入口是否置灰。 */
-    'chat/learning/available': { params: void, return: boolean };
-}
-
-interface ChatAnalysisDef {
-    'chat/analysis/start': { params: AnalysisStartParams, return: AnalysisStartResult };
-}
-
 interface WatchHistoryDef {
     'watch-history/list': { params: string, return: WatchHistoryVO[] };
     'watch-history/list/basic': { params: string, return: WatchHistoryVO[] };
@@ -329,15 +318,6 @@ interface WhisperCppModelDef {
     'whisper-cpp/models/delete': { params: void, return: { success: boolean; message: string } };
 }
 
-/** 视频切分 IPC 定义。 */
-interface SplitVideoDef {
-    'split-video/preview': { params: string, return: ChapterParseResult[] };
-    'split-video/split': {
-        params: { videoPath: string, srtPath: string | null, chapters: ChapterParseResult[] },
-        return: string
-    };
-}
-
 /** 通用媒体信息和缩略图 IPC 定义。 */
 interface MediaDef {
     'media/thumbnail': {
@@ -424,10 +404,6 @@ interface VocabularyDef {
         params: { word: string },
         return: { success: boolean; data?: string; error?: string }
     };
-    'vocabulary/pick-sentence': {
-        params: { text: string },
-        return: SentenceVocabularyVO
-    };
 }
 
 interface VideoLearningDef {
@@ -485,6 +461,7 @@ interface DubbingDef {
         return: DubbingTakeVO | null
     };
     'dubbing/list': { params: { videoKey: string }, return: DubbingManifest | null };
+    'dubbing/preview': { params: { videoKey: string }, return: DubbingPreview };
     'dubbing/list-library': { params: void, return: DubbingLibraryEntry[] };
     'dubbing/clear-sentence': { params: { videoKey: string; sentenceIndex: number }, return: void };
     'dubbing/clear-video': { params: { videoKey: string }, return: void };
@@ -498,6 +475,36 @@ interface DubbingDef {
     'dubbing/export-status': { params: void, return: DubbingExportStatus | null };
 }
 
+/** Pi 二进制运行环境管理 IPC 定义。 */
+interface PiRuntimeDef {
+    'pi-runtime/status': { params: void, return: PiRuntimeStatusVO };
+    'pi-runtime/download': { params: void, return: { success: boolean; message: string } };
+    'pi-runtime/cancel-download': { params: void, return: void };
+    'pi-runtime/remove': { params: void, return: void };
+}
+
+/** Pi 下载 Agent 会话 IPC 定义。 */
+interface PiDownloadDef {
+    'pi-download/start': { params: PiDownloadStartRequest, return: PiDownloadSessionDetailVO };
+    'pi-download/send-message': { params: PiDownloadSendMessageRequest, return: void };
+    'pi-download/abort': { params: PiDownloadSessionActionRequest, return: void };
+    'pi-download/close': { params: PiDownloadSessionActionRequest, return: void };
+    'pi-download/list-sessions': { params: void, return: PiDownloadSessionVO[] };
+    'pi-download/get-session': { params: { sessionId: string }, return: PiDownloadSessionDetailVO | null };
+    'pi-download/delete-session': { params: PiDownloadSessionActionRequest, return: void };
+    'pi-download/context': { params: void, return: PiDownloadContextVO };
+}
+
+/** Pi 视频学习 Agent 会话 IPC 定义。 */
+interface PiLearningDef {
+    'pi-learning/context': { params: void, return: PiLearningContextVO };
+    'pi-learning/list-sessions': { params: void, return: PiLearningSessionVO[] };
+    'pi-learning/get-session': { params: { sessionId: string }, return: PiLearningSessionDetailVO | null };
+    'pi-learning/send-message': { params: PiLearningSendMessageRequest, return: PiLearningSendMessageResponse };
+    'pi-learning/abort': { params: PiLearningSessionActionRequest, return: void };
+    'pi-learning/delete-session': { params: PiLearningSessionActionRequest, return: void };
+}
+
 // 使用交叉类型合并 ApiDefinitions 和 ExtraApiDefinition
 export type ApiDefinitions = ApiDefinition
     & AiFuncDef
@@ -505,12 +512,9 @@ export type ApiDefinitions = ApiDefinition
     & DpTaskDef
     & SystemDef
     & AiTransDef
-    & ChatDef
-    & ChatAnalysisDef
     & WatchHistoryDef
     & SubtitleControllerDef
     & SherpaTtsModelDef
-    & SplitVideoDef
     & MediaDef
     & SubtitleTimestampAdjustmentControllerDef
     & StorageDef
@@ -522,7 +526,10 @@ export type ApiDefinitions = ApiDefinition
     & TagDef
     & VocabularyDef
     & VideoLearningDef
-    & DubbingDef;
+    & DubbingDef
+    & PiRuntimeDef
+    & PiDownloadDef
+    & PiLearningDef;
 
 // 更新 ApiMap 类型以使用 CombinedApiDefinitions
 export type ApiMap = {

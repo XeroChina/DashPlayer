@@ -14,7 +14,6 @@ import useSubtitleScroll, { useSubtitleScrollState } from '@/fronted/features/pl
 import { useSideTranslationHold } from '@/fronted/features/player/hooks/useSideTranslationHold';
 import { PLAYER_SIDEBAR_SCROLLER_TESTID } from '@/fronted/features/player/dev/scrollWriteLog';
 import useBoundary from '@/fronted/features/player/hooks/useBoundary';
-import useChatPanel from '@/fronted/features/chat/chatStore';
 import type { Sentence } from '@/common/types/SentenceC';
 
 export default function Subtitle() {
@@ -166,10 +165,6 @@ export default function Subtitle() {
             applySelectionRange(startListPosition, lastListPosition);
         } else if (sentence) {
             playerActions.clearVirtualGroup();
-            // 学习页打开期间点击字幕视为正常跳转：先关闭学习页，再按常规跳转到该句
-            if (useChatPanel.getState().learningVisible) {
-                useChatPanel.getState().hideLearning();
-            }
             playerActions.gotoSentence(sentence);
             if (scrollState === 'USER_BROWSING') {
                 delaySetNormal();
@@ -269,9 +264,11 @@ export default function Subtitle() {
         const isGroupStart = isSelected && itemKey === virtualGroupMeta.firstKey;
         const isGroupEnd = isSelected && itemKey === virtualGroupMeta.lastKey;
         return (
-            // 拖拽选区容器：鼠标按下/进入/抬起用于区间选择，不承担点击交互
+            // 拖拽选区容器：鼠标按下/进入/抬起用于区间选择，不承担点击交互；
+            // 由外层 py-[3px] 统一提供 3px+3px=6px 句间距（与原 my-1.5 折叠后间距一致），避免 margin 折叠导致连接桥错位
             // eslint-disable-next-line jsx-a11y/no-static-element-interactions
             <div
+                className="py-[3px]"
                 onMouseDown={handleMouseDown(item, listPosition)}
                 onMouseEnter={handleMouseEnter(item, listPosition)}
                 onMouseUp={handleMouseUp}

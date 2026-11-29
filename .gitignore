@@ -102,18 +102,12 @@ playwright-report/
 
 /lib/
 /dist/
-/my-new-app/
 .cindy-worktrees/
 
 # 本地开发工具状态
 .local/
 worktrees/
 .claude/
-
-# iOS 客户端
-ios/build/
-ios/build-sim/
-ios/DashPlayerMobile.xcodeproj/
 
 # C# launcher 构建产物
 tools/launcher/bin/

@@ -16,10 +16,29 @@ import { usePlayerState } from '@/fronted/features/player/playerState';
 import PlaybackEmptyState from './EmptyState';
 import LearningPage from '@/fronted/features/chat/LearningPage';
 import useChatPanel from '@/fronted/features/chat/chatStore';
-import LearningModeButton from './LearningModeButton';
-import { CAPTION_CARD_ANCHOR_CLASS, CAPTION_CARD_CLASS } from '@/fronted/features/player/components/captionCardShell';
 
 const logger = getRendererLogger('PlaybackLayout');
+
+/** 环境光采样上限帧率：常见 24/25/30fps 视频逐帧同步，60fps 视频自动降采样避免冗余绘制。 */
+const AMBIENT_MAX_FPS = 30;
+/** 环境光相邻两次采样的最小间隔（毫秒）；预留 4ms 抖动余量，避免 30fps 视频因帧间隔微波动被误跳过。 */
+const AMBIENT_MIN_FRAME_INTERVAL_MS = 1000 / AMBIENT_MAX_FPS - 4;
+/** 环境光画布最大宽度（像素）：在极小离屏分辨率上做模糊，替代全屏大半径 CSS 高斯模糊。 */
+const AMBIENT_MAX_WIDTH = 96;
+/** 在低分辨率画布内部应用的模糊半径（像素），放大铺满窗口后等效大半径柔光。 */
+const AMBIENT_CANVAS_BLUR_PX = 5;
+
+/** 缓存的矩形几何信息，避免在绘制帧内重复触发布局测量。 */
+interface AmbientGeometry {
+    rootLeft: number;
+    rootTop: number;
+    rootWidth: number;
+    rootHeight: number;
+    videoLeft: number;
+    videoTop: number;
+    videoWidth: number;
+    videoHeight: number;
+}
 
 const PlaybackLayout = () => {
     const hasSubTitle = useFile((s) => StrUtil.isNotBlank(s.subtitlePath));
@@ -27,10 +46,7 @@ const PlaybackLayout = () => {
     const fullScreen = useLayout((s) => s.fullScreen);
     const podcastMode = useLayout(s => s.podcastMode);
     const hasSource = usePlayerState((s) => !!s.src);
-    const hasLearningContext = useChatPanel((s) => s.hasLearningContext);
     const learningVisible = useChatPanel((s) => s.learningVisible);
-    // 有会话时保持挂载，切回播放画面只做隐藏，避免回来时对话与滚动状态丢失
-    const learningMounted = learningVisible || hasLearningContext;
     const [sizeOa, setSizeOa] = useLocalStorage<number>('split-size-oa', 75);
     const [sizeOb, setSizeOb] = useLocalStorage<number>('split-size-ob', 25);
     const [sizeIa, setSizeIa] = useLocalStorage<number>('split-size-ia', 80);
@@ -42,71 +58,170 @@ const PlaybackLayout = () => {
     const ambientCanvasRef = useRef<HTMLCanvasElement>(null);
     const rootContainerRef = useRef<HTMLDivElement>(null);
 
-    // 在根容器底层驱动空间环境光：动态感知视频实际相对位置与比例，实现不规则空间光场投射
+    // 在根容器底层驱动空间环境光：使用视频帧回调同步采样并在低分辨率离屏画布内做模糊，缓存几何尺寸避免帧内回流
     useEffect(() => {
         if (!videoElement || podcastMode || !hasSource) {
             return undefined;
         }
-        let animationFrameId: number | undefined;
+        let videoFrameCallbackId: number | undefined;
         let cancelled = false;
-        let lastDrawTime = 0;
+        let lastDrawTime = -Infinity;
         let lastCanvasW = 0;
         let lastCanvasH = 0;
-        const fps = 24;
-        const drawInterval = 1000 / fps;
+        let geometry: AmbientGeometry | null = null;
 
-        const syncVideos = () => {
+        /**
+         * 将当前视频帧采样绘制到低分辨率环境光画布。
+         *
+         * 仅在真正完成一次绘制后才更新节流时间戳，避免跳过帧误消费采样窗口；
+         * 不阻断暂停状态，以便暂停时跳转、首帧就绪、拖拽分栏或恢复可见时立即刷新光晕。
+         *
+         * @param now 当前时间戳（毫秒）。
+         * @param force 为 true 时跳过帧间隔节流，立即补画一帧。
+         */
+        const drawFrame = (now: number, force = false) => {
             if (cancelled) return;
-            const now = performance.now();
-            if (now - lastDrawTime >= drawInterval) {
-                const backgroundCanvas = ambientCanvasRef.current;
-                const rootContainer = rootContainerRef.current;
-                if (videoElement && backgroundCanvas && rootContainer && videoElement.readyState >= 2 && !videoElement.seeking && !videoElement.paused) {
-                    const ctx = backgroundCanvas.getContext('2d', { alpha: false });
-                    if (ctx) {
-                        const rootRect = rootContainer.getBoundingClientRect();
-                        const videoRect = videoElement.getBoundingClientRect();
-
-                        const ratio = window.devicePixelRatio || 1;
-                        const resolutionFactor = 0.2; // 高性能低分辨率缓冲绘制
-                        const scaledRootW = Math.max(1, Math.floor(rootRect.width * ratio * resolutionFactor));
-                        const scaledRootH = Math.max(1, Math.floor(rootRect.height * ratio * resolutionFactor));
-
-                        if (scaledRootW !== lastCanvasW || scaledRootH !== lastCanvasH) {
-                            backgroundCanvas.width = scaledRootW;
-                            backgroundCanvas.height = scaledRootH;
-                            lastCanvasW = scaledRootW;
-                            lastCanvasH = scaledRootH;
-                        }
-
-                        // 动态计算视频在根容器中的真实绝对坐标与尺寸（自动适应普通分栏拖拽与全屏居中）
-                        const relX = (videoRect.left - rootRect.left) / rootRect.width;
-                        const relY = (videoRect.top - rootRect.top) / rootRect.height;
-                        const relW = videoRect.width / rootRect.width;
-                        const relH = videoRect.height / rootRect.height;
-
-                        // 柔和向外溢出延伸（Padding Expansion），让光晕自然蔓延渗透到右侧和下方
-                        const expandFactor = 0.25; 
-                        const drawX = Math.max(0, (relX - relW * expandFactor) * scaledRootW);
-                        const drawY = Math.max(0, (relY - relH * expandFactor) * scaledRootH);
-                        const drawW = Math.min(scaledRootW, (relW * (1 + expandFactor * 2)) * scaledRootW);
-                        const drawH = Math.min(scaledRootH, (relH * (1 + expandFactor * 2)) * scaledRootH);
-
-                        ctx.drawImage(videoElement, drawX, drawY, drawW, drawH);
-                    }
-                }
-                lastDrawTime = now;
+            if (!force && now - lastDrawTime < AMBIENT_MIN_FRAME_INTERVAL_MS) {
+                return;
             }
-            if (cancelled) return;
-            animationFrameId = requestAnimationFrame(syncVideos);
+            const backgroundCanvas = ambientCanvasRef.current;
+            const learningOpen = useChatPanel.getState().learningVisible;
+            if (
+                document.hidden ||
+                learningOpen ||
+                !geometry ||
+                !backgroundCanvas ||
+                videoElement.readyState < 2 ||
+                videoElement.seeking
+            ) {
+                return;
+            }
+            const ctx = backgroundCanvas.getContext('2d', { alpha: false });
+            if (!ctx) {
+                return;
+            }
+
+            const { rootLeft, rootTop, rootWidth, rootHeight, videoLeft, videoTop, videoWidth, videoHeight } = geometry;
+            const canvasW = AMBIENT_MAX_WIDTH;
+            const canvasH = Math.max(1, Math.round((rootHeight / rootWidth) * canvasW));
+
+            if (canvasW !== lastCanvasW || canvasH !== lastCanvasH) {
+                backgroundCanvas.width = canvasW;
+                backgroundCanvas.height = canvasH;
+                lastCanvasW = canvasW;
+                lastCanvasH = canvasH;
+            }
+
+            // 动态计算视频在根容器中的相对坐标与尺寸（适应分栏拖拽与全屏居中）
+            const relX = (videoLeft - rootLeft) / rootWidth;
+            const relY = (videoTop - rootTop) / rootHeight;
+            const relW = videoWidth / rootWidth;
+            const relH = videoHeight / rootHeight;
+
+            // 柔和向外溢出延伸，让光晕自然蔓延渗透到右侧和下方
+            const expandFactor = 0.25;
+            const drawX = Math.max(0, (relX - relW * expandFactor) * canvasW);
+            const drawY = Math.max(0, (relY - relH * expandFactor) * canvasH);
+            const drawW = Math.min(canvasW, relW * (1 + expandFactor * 2) * canvasW);
+            const drawH = Math.min(canvasH, relH * (1 + expandFactor * 2) * canvasH);
+
+            ctx.filter = 'none';
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvasW, canvasH);
+            ctx.filter = `blur(${AMBIENT_CANVAS_BLUR_PX}px)`;
+            ctx.drawImage(videoElement, drawX, drawY, drawW, drawH);
+            lastDrawTime = now;
         };
 
-        animationFrameId = requestAnimationFrame(syncVideos);
+        /**
+         * 同步根容器与视频元素的布局矩形，仅在尺寸变化时调用一次测量并补画一帧。
+         */
+        const measureGeometry = () => {
+            const rootContainer = rootContainerRef.current;
+            if (!rootContainer || !videoElement) {
+                return;
+            }
+            const rootRect = rootContainer.getBoundingClientRect();
+            const videoRect = videoElement.getBoundingClientRect();
+            if (rootRect.width <= 0 || rootRect.height <= 0 || videoRect.width <= 0 || videoRect.height <= 0) {
+                return;
+            }
+            geometry = {
+                rootLeft: rootRect.left,
+                rootTop: rootRect.top,
+                rootWidth: rootRect.width,
+                rootHeight: rootRect.height,
+                videoLeft: videoRect.left,
+                videoTop: videoRect.top,
+                videoWidth: videoRect.width,
+                videoHeight: videoRect.height,
+            };
+            drawFrame(performance.now(), true);
+        };
+
+        measureGeometry();
+        const resizeObserver = typeof ResizeObserver !== 'undefined'
+            ? new ResizeObserver(() => measureGeometry())
+            : null;
+        if (resizeObserver) {
+            if (rootContainerRef.current) {
+                resizeObserver.observe(rootContainerRef.current);
+            }
+            resizeObserver.observe(videoElement);
+        }
+        window.addEventListener('resize', measureGeometry);
+
+        /**
+         * 在跳转完成、首帧加载等节点立即补画一帧环境光。
+         */
+        const handleImmediateRefresh = () => {
+            drawFrame(performance.now(), true);
+        };
+
+        /**
+         * 窗口重新可见时立即补画当前视频帧的环境光。
+         */
+        const handleVisibilityChange = () => {
+            if (!document.hidden) {
+                drawFrame(performance.now(), true);
+            }
+        };
+
+        videoElement.addEventListener('seeked', handleImmediateRefresh);
+        videoElement.addEventListener('loadeddata', handleImmediateRefresh);
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+
+        const unsubscribeLearning = useChatPanel.subscribe((state, prevState) => {
+            if (prevState.learningVisible && !state.learningVisible) {
+                drawFrame(performance.now(), true);
+            }
+        });
+
+        const onVideoFrame: VideoFrameRequestCallback = (now) => {
+            if (cancelled) return;
+            drawFrame(now);
+            if (!cancelled) {
+                videoFrameCallbackId = videoElement.requestVideoFrameCallback(onVideoFrame);
+            }
+        };
+        if (typeof videoElement.requestVideoFrameCallback === 'function') {
+            videoFrameCallbackId = videoElement.requestVideoFrameCallback(onVideoFrame);
+        }
+
         return () => {
             cancelled = true;
-            if (animationFrameId) {
-                cancelAnimationFrame(animationFrameId);
+            if (
+                videoFrameCallbackId !== undefined &&
+                typeof videoElement.cancelVideoFrameCallback === 'function'
+            ) {
+                videoElement.cancelVideoFrameCallback(videoFrameCallbackId);
             }
+            unsubscribeLearning();
+            resizeObserver?.disconnect();
+            window.removeEventListener('resize', measureGeometry);
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+            videoElement.removeEventListener('seeked', handleImmediateRefresh);
+            videoElement.removeEventListener('loadeddata', handleImmediateRefresh);
         };
     }, [videoElement, podcastMode, hasSource]);
 
@@ -126,13 +241,13 @@ const PlaybackLayout = () => {
 
     return (
         <div ref={rootContainerRef} className={containerClass}>
-            {/* 顶层全局真实空间环境光 Canvas：覆盖整个播放器窗口 */}
+            {/* 顶层全局真实空间环境光 Canvas：覆盖整个播放器窗口；模糊已在低分画布内完成，scale-110 避免边缘暗边 */}
             <canvas
                 ref={ambientCanvasRef}
                 className={cn(
-                    'absolute inset-0 w-full h-full pointer-events-none transition-opacity duration-500 z-0',
-                    'blur-[80px] saturate-[1.1] brightness-[0.78]',
-                    'dark:blur-[80px] dark:saturate-[1.15] dark:brightness-[0.52]',
+                    'absolute inset-0 w-full h-full scale-110 pointer-events-none transition-opacity duration-500 z-0',
+                    'saturate-[1.1] brightness-[0.78]',
+                    'dark:saturate-[1.15] dark:brightness-[0.52]',
                     videoElement ? 'opacity-80 dark:opacity-75' : 'opacity-0',
                     podcastMode && 'hidden'
                 )}
@@ -151,7 +266,8 @@ const PlaybackLayout = () => {
 
             <ResizablePanelGroup
                 className={cn(
-                    'relative z-10 bg-transparent'
+                    'relative z-10 bg-transparent',
+                    learningVisible && 'invisible'
                 )}
                 direction={'horizontal'}>
                 <ResizablePanel
@@ -165,10 +281,10 @@ const PlaybackLayout = () => {
                     }}
                 >
                     <div className="relative w-full h-full overflow-hidden">
-                        {/* 视频与主字幕：学习页打开时只隐藏不卸载，切回播放时视频元素、播放进度与滚动位置全部保留 */}
+                        {/* 视频与主字幕：学习页全屏覆盖时仅隐藏不卸载，切回播放时视频元素、播放进度与滚动位置全部保留 */}
                         <ResizablePanelGroup
                             direction={'vertical'}
-                            className={cn('relative z-10', learningVisible && 'invisible')}
+                            className="relative z-10"
                         >
                             <ResizablePanel
                                 minSize={10}
@@ -199,7 +315,7 @@ const PlaybackLayout = () => {
                                         <div className="w-10 h-1 rounded-full bg-stone-500/70 dark:bg-neutral-400/70 group-hover:bg-rose-600 dark:group-hover:bg-rose-400 group-hover:w-14 transition-all duration-200 shadow-xs" />
                                     </ResizableHandle>
                                     <ResizablePanel
-                                        className={cn('overflow-hidden bg-stone-50/75 dark:bg-neutral-800/65 backdrop-blur-2xl')}
+                                        className={cn('overflow-hidden bg-stone-50/75 dark:bg-neutral-800/65')}
                                         minSize={0}
                                         defaultSize={sizeIb}
                                         onResize={(e) => {
@@ -220,20 +336,6 @@ const PlaybackLayout = () => {
                         {podcastMode && (
                             <PodcastViewer className="absolute inset-0 z-30" />
                         )}
-
-                        {/* 整句学习页：占据视频与主字幕的位置，与播放器同一套外壳 */}
-                        {learningMounted && (
-                            <div className={cn('absolute inset-0 z-20', !learningVisible && 'invisible')}>
-                                <LearningPage/>
-                            </div>
-                        )}
-
-                        {/* 学习界面右下角的学习开关：外壳与播放画面胶囊同款、锚点相同，按钮落点因此不变 */}
-                        {learningVisible && (
-                            <div className={cn(CAPTION_CARD_ANCHOR_CLASS, 'z-30 pointer-events-auto', CAPTION_CARD_CLASS)}>
-                                <LearningModeButton/>
-                            </div>
-                        )}
                     </div>
                 </ResizablePanel>
 
@@ -250,12 +352,8 @@ const PlaybackLayout = () => {
                         </ResizableHandle>
                         <ResizablePanel
                             className={cn(
-                                'relative overflow-hidden backdrop-blur-2xl shadow-[inset_1px_1px_6px_rgba(0,0,0,0.06)] dark:shadow-[inset_1px_1px_8px_rgba(0,0,0,0.4)]',
-                                // 学习页打开时把字幕列表提亮到与学习区面板一致的浅色系，关闭时平滑恢复
-                                'transition-colors duration-300',
-                                learningVisible
-                                    ? 'bg-stone-100/85 dark:bg-neutral-800/85'
-                                    : 'bg-stone-300/60 dark:bg-neutral-950/70'
+                                'relative overflow-hidden shadow-[inset_1px_1px_6px_rgba(0,0,0,0.06)] dark:shadow-[inset_1px_1px_8px_rgba(0,0,0,0.4)]',
+                                'bg-stone-300/60 dark:bg-neutral-950/70'
                             )}
                             defaultSize={sizeOb}
                             onResize={(e) => {
@@ -269,6 +367,13 @@ const PlaybackLayout = () => {
                         </ResizablePanel>
                     </>)}
             </ResizablePanelGroup>
+
+            {/* 全屏视频学习工作台：覆盖整个播放页，保留底层播放器与字幕进度 */}
+            {learningVisible && (
+                <div className="absolute inset-0 z-30">
+                    <LearningPage />
+                </div>
+            )}
         </div>
     )
 }
