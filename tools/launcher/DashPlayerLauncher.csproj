@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
+    <!-- WinExe = Windows GUI 子系统程序：双击时不分配控制台窗口，
+         从根源上消除启动时弹出的黑窗口（控制台子系统 Exe 会强制分配） -->
+    <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -8,8 +10,6 @@
     <!-- 打成单文件、自包含，运行时无需预装 .NET -->
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
-    <!-- 禁止弹窗，让 Electron 自己显示窗口 -->
-    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
   </PropertyGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

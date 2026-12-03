@@ -112,10 +112,6 @@ export function initPortableMode(): void {
     app.setPath('userData', portableDataDir);
     // appData 是 userData 的父级，一起改确保一致
     app.setPath('appData', path.dirname(portableDataDir));
-
-    // 记录便携模式激活事实（logger 依赖 getAppStatePath，所以这条日志本身
-    // 会写到刚刚设置好的 Data/logs/ 下，证明路径重定向已生效）
-    console.log(`[portable] portable mode activated, data dir: ${portableDataDir}`);
 }
 
 /**
