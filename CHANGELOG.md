@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.24.1](https://github.com/XeroChina/DashPlayer/compare/v6.24.0...v6.24.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **portable:** launcher 补充 System.Diagnostics using ([330f40f](https://github.com/XeroChina/DashPlayer/commit/330f40f68c117e56fda491907f2a356341549ff9))
+* **portable:** 消除启动时弹出的控制台黑窗口 ([3431adc](https://github.com/XeroChina/DashPlayer/commit/3431adc91793b0f2e0cf7e1b2617b2714c74e064))
+
 ## [6.23.0](https://github.com/solidSpoon/DashPlayer/compare/v6.22.1...v6.23.0) (2026-11-29)
 
 
