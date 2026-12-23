@@ -5,7 +5,9 @@ import '@/backend/startup/initPortable';
 import 'dotenv/config';
 import 'reflect-metadata';
 import type LocalAiService from '@/backend/services/LocalAiService';
-import { app, BrowserWindow, type Session } from 'electron';
+import type LocalMtService from '@/backend/services/LocalMtService';
+import type SubtitleTranslationService from '@/backend/services/subtitle-translation/SubtitleTranslationService';
+import { app, BrowserWindow, dialog, type Session } from 'electron';
 import squirrelStartup from 'electron-squirrel-startup';
 import { spawn } from 'node:child_process';
 import fs from 'fs';
@@ -26,9 +28,11 @@ import { getMainLogger } from '@/backend/infrastructure/logger';
 import { initProcessWatchdog } from '@/backend/startup/initProcessWatchdog';
 import { initLogMaintenance } from '@/backend/startup/initLogMaintenance';
 import { RESET_DB_RESYNC_FLAG } from '@/common/constants/resetDb';
-import { isDevelopmentMode } from '@/backend/utils/runtimeEnv';
+import db from '@/backend/infrastructure/db';
+import { syncBuiltinDictionary } from '@/backend/infrastructure/translate/BuiltinDictionaryStoreImpl';
+import { getRuntimeResourcePath, isDevelopmentMode } from '@/backend/utils/runtimeEnv';
 import { storeGet } from '@/backend/infrastructure/settings/store';
-import type { TranscriptionService } from '@/backend/services/TranscriptionService';
+import type { TranscriptionService } from '@/backend/services/transcription/TranscriptionService';
 import type PlaybackRepairService from '@/backend/services/PlaybackRepairService';
 import type MobileAccessService from '@/backend/services/MobileAccessService';
 import type PiDownloadService from '@/backend/services/PiDownloadService';
@@ -225,9 +229,7 @@ const createWindow = () => {
     }
 };
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
+/** 数据库迁移完成后同步预制词典，再开放业务查询并初始化窗口。 */
 app.on('ready', async () => {
     try {
         await runStartupMigrations();
@@ -243,6 +245,11 @@ app.on('ready', async () => {
         return;
     }
     logStartupPhase('migrations');
+    try {
+        syncBuiltinDictionary(db, getRuntimeResourcePath('resources'));
+    } catch (error) {
+        dialog.showErrorBox('预制词典更新失败', error instanceof Error ? error.message : String(error));
+    }
     // 数据库迁移完成后再解析控制器，避免服务的 postConstruct 提前访问未建表数据库。
     registerHandler(mainWindowRef);
     logStartupPhase('controllers');
@@ -287,6 +294,21 @@ app.on('window-all-closed', () => {
     logger.info('all windows closed', { platform: process.platform });
     if (process.platform !== 'darwin') {
         app.quit();
+        return;
+    }
+    // macOS 关窗后进程仍驻留 Dock：立即中止后台字幕翻译并释放本地模型，避免无窗口时空耗算力与发热。
+    if (getMigrationFailure() === null) {
+        try {
+            container.get<SubtitleTranslationService>(TYPES.SubtitleTranslationService).releaseAllSessions();
+            void container.get<LocalAiService>(TYPES.LocalAiService).unload().catch((error) => {
+                logger.warn('local AI unload on window close failed', { error });
+            });
+            void container.get<LocalMtService>(TYPES.LocalMtService).unload().catch((error) => {
+                logger.warn('local MT unload on window close failed', { error });
+            });
+        } catch (error) {
+            logger.warn('window-all-closed cleanup failed', { error });
+        }
     }
 });
 /**
@@ -373,6 +395,10 @@ app.on('before-quit', (event) => {
             .catch((error) => {
                 logger.error('local AI shutdown failed', { error });
             });
+        const localMtShutdown = container.get<LocalMtService>(TYPES.LocalMtService).shutdown()
+            .catch((error) => {
+                logger.error('local MT shutdown failed', { error });
+            });
         const mobileAccessShutdown = container.get<MobileAccessService>(TYPES.MobileAccessService).shutdown()
             .catch((error) => {
                 logger.error('mobile access shutdown failed', { error });
@@ -385,11 +411,22 @@ app.on('before-quit', (event) => {
             .catch((error) => {
                 logger.error('pi learning shutdown failed', { error });
             });
+        const videoLearningShutdown = container.get<VideoLearningService>(TYPES.VideoLearningService).shutdown()
+            .catch((error) => {
+                logger.error('video learning shutdown failed', { error });
+            });
         const graceTimeout = new Promise<'timeout'>((resolve) => {
             graceTimer = setTimeout(() => resolve('timeout'), SHUTDOWN_GRACE_TIMEOUT_MS);
         });
         void Promise.race([
-            Promise.allSettled([localAiShutdown, mobileAccessShutdown, piDownloadShutdown, piLearningShutdown]).then(() => 'settled' as const),
+            Promise.allSettled([
+                localAiShutdown,
+                localMtShutdown,
+                mobileAccessShutdown,
+                piDownloadShutdown,
+                piLearningShutdown,
+                videoLearningShutdown,
+            ]).then(() => 'settled' as const),
             graceTimeout,
         ]).then((outcome) => {
             if (graceTimer) {
@@ -420,6 +457,9 @@ app.on('activate', () => {
     // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) {
         createWindow();
+        if (getMigrationFailure() === null) {
+            container.get<LocalAiService>(TYPES.LocalAiService).syncEngineResidency();
+        }
     }
 });
 

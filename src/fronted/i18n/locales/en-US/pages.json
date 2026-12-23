@@ -17,7 +17,12 @@
     },
     "vocabularyStudio": {
         "title": "Vocabulary Studio",
-        "description": "Focus on vocabulary clips and quickly revisit authentic contexts",
+        "description": "Revisit words casually in real video contexts",
+        "wander": "Surprise me",
+        "wanderWithClips": "Jump to a word with clips",
+        "collapseSidebar": "Hide word list",
+        "expandSidebar": "Show word list",
+        "libraryMenu": "Library",
         "recover": {
             "loading": "Restoring Vocabulary Studio clips from local files...",
             "success": "Vocabulary Studio clips restored successfully",
@@ -25,7 +30,9 @@
             "button": "Restore Vocabulary Studio Clips from Local"
         },
         "fetchWordsFailed": "Failed to load words",
+        "masteredToggleFailed": "Failed to update mastered status",
         "clipDeleteFailed": "Failed to delete clip",
+        "clipDislikeFailed": "Failed to update clip status",
         "exportSuccess": "Template downloaded",
         "exportFailed": "Export failed, please retry",
         "importSuccess": "Import completed, vocabulary clips synced",
@@ -35,6 +42,56 @@
             "guideAdd": "Use \"Extract vocabulary clips\" in the player to generate study cuts for target words, then review them here.",
             "guideRecover": "If files exist under word_video but this page is empty, click below to rebuild the database records."
         },
+        "stage": {
+            "pronounce": "Pronounce word",
+            "allClipsTitle": "All clips",
+            "wordEmptyTitle": "No video clips linked to \"{{word}}\" yet",
+            "wordEmptyDesc": "Extract vocabulary clips from a video containing this word to see real scenes here.",
+            "sourceFile": "Source: {{name}}",
+            "markMastered": "Mark mastered",
+            "masteredBadge": "Mastered",
+            "markMasteredHint": "Hide from player highlights and Wander",
+            "unmarkMasteredHint": "Click to move back to learning",
+            "sentenceLoop": "Line loop",
+            "clipLoop": "Clip loop",
+            "sentenceLoopHint": "Looping target line; click for full clip loop",
+            "clipLoopHint": "Looping full clip; click to return to target line loop",
+            "clickLineHint": "Click any line for context",
+            "togglePlayVideo": "Play or pause video",
+            "dislikeClip": "Dislike this clip (move to end & exclude from Wander)",
+            "undoDislikeClip": "Undo dislike"
+        },
+        "filmstrip": {
+            "title": "Context clips",
+            "countSummary": "{{count}} total",
+            "rangeSummary": "{{start}}-{{end}} of {{total}}",
+            "scrollLeft": "Scroll left",
+            "scrollRight": "Scroll right",
+            "prevPage": "Previous page",
+            "nextPage": "Next page",
+            "dislikedTag": "Disliked"
+        },
+        "sourceVideos": {
+            "button": "Source videos",
+            "title": "Recently added source videos",
+            "description": "Review source videos used for vocabulary clips, and remove all clips from a video in one click.",
+            "queueRunning": "Extracting {{count}} vocabulary clip(s) in background…",
+            "cancelQueue": "Stop queue",
+            "queueCancelled": "Stopped remaining extraction tasks",
+            "queueCancelFailed": "Failed to stop extraction queue, please retry",
+            "emptyTitle": "No source videos yet",
+            "emptyDesc": "Videos with extracted vocabulary clips will appear here for easy batch cleanup.",
+            "itemStats": "{{clips}} clips · {{words}} words",
+            "dislikedCount": "· {{count}} disliked",
+            "deleteVideo": "Delete all clips from this video",
+            "deleteSuccess": "Deleted {{count}} clip(s) from this video",
+            "deleteFailed": "Failed to delete video clips, please retry",
+            "searchPlaceholder": "Search source video name...",
+            "recentCountSummary": "Showing latest {{recent}} of {{total}}",
+            "totalSummary": "{{count}} total",
+            "noMatch": "No matching source videos",
+            "showMore": "Show remaining {{count}} older video(s)"
+        },
         "pagination": {
             "summary": "Showing clips {{start}}-{{end}} of {{total}}",
             "empty": "No clips yet"
@@ -43,19 +100,50 @@
     },
     "playbackRepair": {
         "title": "Fix Playback Issues",
-        "description": "Convert video encoding to resolve silent audio, stuttering, or playback failures",
+        "description": "Check compatibility and save repaired copies separately. Originals stay intact.",
         "empty": {
-            "title": "No videos to fix yet",
-            "guide": "Click the buttons above to add video files or import folders in batch"
+            "title": "No videos queued yet",
+            "guide": "Pick recent videos or entire folders from the left, or import local media files to start checking"
+        },
+        "recent": {
+            "cachedBadge": "Repaired",
+            "queuedBadge": "Queued",
+            "enqueueFolder": "Check entire folder",
+            "enqueueCurrentFolder": "Check entire folder"
+        },
+        "queueSectionTitle": "Pending tasks",
+        "repairedList": {
+            "sectionTitle": "Repaired videos",
+            "summaryHint": "Playback automatically uses these repaired copies; deleting one restores original playback without touching source files.",
+            "unknownSource": "Original path unknown (legacy repaired copy)",
+            "sourceMissing": "Original file missing",
+            "discardDialogTitle": "Delete repaired copy for “{{name}}” (free {{size}})?",
+            "discardDialogDesc": "Your original media and subtitle files remain untouched. Future playback will use the original file, and you can repair it again anytime.",
+            "discardConfirmOk": "Delete repaired copy"
         },
         "fix": "Fix",
+        "retry": "Retry",
+        "reRepair": "Re-fix",
+        "deepRepair": "Deep fix",
+        "deepRepairDesc": "Rebuild a universally compatible copy to resolve missing sound, black screen, stuttering, or imprecise seeks.",
+        "applyAudioTrack": "Use selected track",
         "cancel": "Cancel",
         "delete": "Delete",
+        "cancelGroup": "Cancel and remove group",
+        "removeGroup": "Remove group",
+        "removeFromList": "Remove from list (keep repaired copy)",
+        "clearCompleted": "Clear finished",
+        "clearItemCache": "Delete repaired copy (restore original)",
+        "clearItemCacheWithSize": "Delete repaired copy (free {{size}})",
+        "clearItemCacheTooltip": "Delete repaired copy and play the original file",
+        "itemCacheCleared": "Deleted repaired copy; switched back to original",
+        "playAction": "Play",
         "status": {
             "init": "Checking",
             "todo": "Needs repair",
             "inProgress": "Repairing",
             "done": "Repaired",
+            "cached": "Repaired",
             "playable": "No repair needed",
             "cancelled": "Interrupted",
             "failed": "Repair failed",
@@ -71,7 +159,7 @@
         },
         "probing": "Checking",
         "group": {
-            "ungrouped": "Started from the player",
+            "ungrouped": "Single-file tasks",
             "manual": "{{count}} files added manually",
             "probing": "Checking {{done}}/{{total}}",
             "running": "{{count}} repairing",
@@ -79,23 +167,13 @@
             "settled": "All handled",
             "duplicate": "These files are already in the list"
         },
-        "forceFix": "Force repair",
-        "fixDisabled": "Judged as playable; use “Force repair” on the left to redo it with a chosen recipe",
-        "recipe": {
-            "remuxCopy": "Remux only (fastest)",
-            "videoCopyAudioTranscode": "Re-encode audio only",
-            "fullTranscode": "Re-encode everything (slowest, most compatible)",
-            "audioTranscode": "Convert to AAC/M4A"
-        },
-        "fixNeeded": "Repair needed only",
-        "fixNeededHint": "Only repairs files judged to need repair; playable and already repaired ones are skipped",
-        "forceApplied": "Force repaired {{count}} file(s)",
-        "forceAppliedPartial": "Force repaired {{done}}; {{skipped}} file(s) do not support this recipe and were skipped"
+        "fixNeeded": "Fix all",
+        "fixNeededHint": "Automatically fixes files that need repair; playable and already repaired ones are skipped"
     },
     "subtitleWorkspace": {
         "title": "Subtitle Generator",
         "description": "Generate high-accuracy subtitles for videos using AI speech recognition",
-        "modelMissing": "Please download the subtitle model first in Settings Center > Service Credentials.",
+        "modelMissing": "Please download the subtitle model first in Settings Center > Services & Resources.",
         "importSectionTitle": "Files & Media",
         "importSectionDesc": "Select local media files or recent projects to add to the queue",
         "queueSectionTitle": "Task Queue",
@@ -106,7 +184,7 @@
             "statusColumn": "Status",
             "actionColumn": "Actions",
             "empty": "No videos in queue",
-            "emptyDesc": "Select media files from the left panel or click a recent project to get started"
+            "emptyDesc": "Click a file on the left to queue it, then choose Transcribe or Start All."
         },
         "status": {
             "notStarted": "Not started",
@@ -164,6 +242,7 @@
             "tabAll": "All Subtitles ({{count}})",
             "emptyDubbed": "No dubbed recordings for this video",
             "sentenceFallback": "Sentence #{{index}} (subtitle text unavailable)",
+            "waveformFailed": "Unable to load recording waveform",
             "playTake": "Play recording",
             "stopTake": "Stop recording",
             "clearSentence": "Delete recording",

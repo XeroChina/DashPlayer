@@ -14,8 +14,9 @@ import useTranslation from '@/fronted/features/player/translationStore';
 import useVocabulary from '@/fronted/features/player/vocabularyStore';
 import { transcriptApi } from '@/fronted/features/transcript/transcriptApi';
 import { TRANSCRIPTION_CHUNK_SECONDS } from '@/common/contracts/transcript/transcript-task';
+import { useAutoClipOnWatch } from '@/fronted/features/player/hooks/useAutoClipOnWatch';
+import { detectChineseOnlySubtitle } from '@/common/utils/detectChineseOnlySubtitle';
 import {
-    detectChineseOnlySubtitle,
     mergeChineseOnlySuspicion,
     useSubtitleSuspicion,
 } from '@/fronted/features/player/subtitleSuspicion';
@@ -37,6 +38,7 @@ async function waitForPlayerDuration(timeoutMs = 1500): Promise<number> {
  */
 export function usePlayerBridge(navigate: (path: string) => void) {
     const videoPath = useFile((s) => s.videoPath);
+    const playbackPath = useFile((s) => s.playbackPath);
     const subtitlePath = useFile((s) => s.subtitlePath);
     const srtHash = useFile((s) => s.srtHash);
     const subtitleSessionId = useFile((s) => s.subtitleSessionId);
@@ -44,20 +46,24 @@ export function usePlayerBridge(navigate: (path: string) => void) {
     /** 字幕重载令牌；增量转录会话结束后由 renderer api 递增，触发字幕回退重载。 */
     const subtitleReloadToken = useFile((s) => s.subtitleReloadToken);
 
+    const effectiveMediaPath = playbackPath ?? videoPath;
     const lastLoadedFileRef = useRef<string | undefined>(undefined);
+
+    // 开启智能自动剪裁后，在常驻播放桥接层追踪真实有效观看时长
+    useAutoClipOnWatch({ videoPath, srtHash, subtitlePath });
 
     useEffect(() => {
         lastLoadedFileRef.current = undefined;
-    }, [videoPath]);
+    }, [effectiveMediaPath]);
 
     useEffect(() => {
-        if (StrUtil.isBlank(videoPath)) {
+        if (StrUtil.isBlank(effectiveMediaPath)) {
             playerActions.setSource(null);
             return;
         }
-        const fileUrl = UrlUtil.toUrl(videoPath!);
+        const fileUrl = UrlUtil.toUrl(effectiveMediaPath!);
         playerActions.setSource(fileUrl);
-    }, [videoPath]);
+    }, [effectiveMediaPath]);
 
     useEffect(() => {
         let cancelled = false;
@@ -152,11 +158,10 @@ export function usePlayerBridge(navigate: (path: string) => void) {
         /**
          * 上报播放位置驱动后端调整待识别块优先级。
          *
-         * 块的就近顺序只在相邻块起点的中点附近翻转，中点距半块（chunk/2）网格边界最多偏半秒
-         * （来自 1 秒块重叠），因此按半块区间去重的代价是不超过 0.5 秒的需求延迟。
-         * 效果：暂停时零上报，正常播放每分钟至多一次，快跳必然跨区间并立即上报。
+         * 按 1/4 批窗口（30 秒）去重上报：暂停时零上报，正常播放约每 30 秒至多一次，
+         * 中短距离跳转或回看也能快速触发后端切换就近与前方回看窗口。
          */
-        const demandGranularity = TRANSCRIPTION_CHUNK_SECONDS / 2;
+        const demandGranularity = TRANSCRIPTION_CHUNK_SECONDS / 4;
         /** 最近一次已上报位置所在的半块区间；-1 保证首次检查必定上报一次。 */
         let lastReportedBucket = -1;
         const reportDemand = () => {
@@ -282,22 +287,24 @@ export function usePlayerBridge(navigate: (path: string) => void) {
      * 靠 lastLoadedFileRef 幂等去重；守卫命中是常规路径，只在 debug 级留下痕迹。
      */
     const handlePlayerReady = useCallback(async () => {
-        const file = useFile.getState().videoPath;
+        const logicalFile = useFile.getState().videoPath;
+        const activeMediaPath = useFile.getState().playbackPath ?? logicalFile;
         const currentVideoId = useFile.getState().videoId;
         logger.debug('player ready callback entered', {
             videoId: currentVideoId,
-            videoPath: file,
+            videoPath: logicalFile,
+            playbackPath: activeMediaPath,
             lastLoadedFile: lastLoadedFileRef.current,
             videoLoaded: useFile.getState().videoLoaded,
         });
-        if (StrUtil.isBlank(file) || StrUtil.isBlank(currentVideoId)) {
+        if (StrUtil.isBlank(logicalFile) || StrUtil.isBlank(activeMediaPath) || StrUtil.isBlank(currentVideoId)) {
             logger.warn('player ready callback skipped: missing file context', {
                 videoId: currentVideoId,
-                videoPath: file,
+                videoPath: logicalFile,
             });
             return;
         }
-        if (lastLoadedFileRef.current === file) {
+        if (lastLoadedFileRef.current === activeMediaPath) {
             return;
         }
         try {
@@ -308,19 +315,20 @@ export function usePlayerBridge(navigate: (path: string) => void) {
             logger.debug('jumping to history progress', { progress, duration, resumeTime });
 
             if (resumeTime === 0 && progress > 0) {
-                await playerApi.updateProgress({ file, currentPosition: 0 });
+                await playerApi.updateProgress({ file: logicalFile, currentPosition: 0 });
             }
 
             playerActions.seekTo({ time: resumeTime });
             playerActions.play();
-            lastLoadedFileRef.current = file;
+            lastLoadedFileRef.current = activeMediaPath;
         } catch (error) {
             logger.error('failed to jump to history progress', { error: error instanceof Error ? error.message : String(error) });
         }
-        useFile.getState().loadedVideo(file);
+        useFile.getState().loadedVideo(activeMediaPath);
         logger.info('player ready callback completed', {
             videoId: currentVideoId,
-            videoPath: file,
+            videoPath: logicalFile,
+            playbackPath: activeMediaPath,
             videoLoaded: useFile.getState().videoLoaded,
         });
     }, []);

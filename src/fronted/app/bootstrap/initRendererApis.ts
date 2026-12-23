@@ -1,5 +1,5 @@
 import type { RendererApiDefinitions, RendererApiMap } from '@/common/api/renderer-api-def';
-import useDictionaryStream from '@/fronted/features/player/dictionaryStore';
+import { receiveDictionaryProgress } from '@/fronted/features/player/dictionaryStore';
 import useChatPanel from '@/fronted/features/chat/chatStore';
 import useTranslation from '@/fronted/features/player/translationStore';
 import { registerRendererApi } from '@/fronted/infrastructure/electron/rendererApiRegistry';
@@ -9,7 +9,9 @@ import { TranscriptTaskState } from '@/common/contracts/transcript/transcript-ta
 import { transcriptApi } from '@/fronted/features/transcript/transcriptApi';
 import toast from 'react-hot-toast';
 import useFile from '@/fronted/features/file-browser/fileStore';
+import { usePlayer } from '@/fronted/features/player/playerStore';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
+import { handleClipStatusUpdate } from '@/fronted/features/video-learning/videoLearningEvents';
 
 /**
  * 注册 main 进程可调用的 renderer 接口。
@@ -44,10 +46,6 @@ export function initRendererApis(): () => void {
         window.dispatchEvent(new CustomEvent('show-toast', { detail: params }));
     });
 
-    register('settings/parakeet-model-download-progress', async (params) => {
-        window.dispatchEvent(new CustomEvent('parakeet-model-download-progress', { detail: params }));
-    });
-
     register('settings/sherpa-tts-model-download-progress', async (params) => {
         window.dispatchEvent(new CustomEvent('sherpa-tts-model-download-progress', { detail: params }));
     });
@@ -74,6 +72,24 @@ export function initRendererApis(): () => void {
 
     register('learning/pi-event', async (params) => {
         useChatPanel.getState().applyStreamEvent(params);
+    });
+
+    register('watch-history/remote-progress', async (params) => {
+        const fileState = useFile.getState();
+        const playerState = usePlayer.getState();
+        if (!fileState.videoLoaded || fileState.videoId !== params.videoId) {
+            return;
+        }
+        // 仅在电脑端暂停态同步手机端进度，避免打断正在进行的电脑端播放
+        if (playerState.playing) {
+            return;
+        }
+        const currentPos = playerState.internal.exactPlayTime;
+        if (Math.abs(params.position - currentPos) < 3) {
+            return;
+        }
+        // 只同步进度与当前句，保持原有暂停状态，不自动开始播放
+        playerActions.seekTo({ time: params.position, play: false });
     });
 
     register('translation/batch-result', async (params) => {
@@ -122,15 +138,10 @@ export function initRendererApis(): () => void {
         playerActions.mergeSubtitles(params.sentences);
     });
 
-    register('dictionary/openai-update', async ({ requestId, word, data, isComplete = false }) => {
-        logger.debug('Received OpenAI dictionary update', {
-            requestId,
-            word,
-            isComplete,
-            hasDefinitions: data.definitions.length,
-        });
+    register('dictionary/progress', async progress => receiveDictionaryProgress(progress));
 
-        useDictionaryStream.getState().receiveUpdate(requestId, word, data, isComplete);
+    register('video-learning/clip-status-update', async (params) => {
+        handleClipStatusUpdate(params);
     });
 
     logger.info('renderer apis registered', { count: unregisters.length });

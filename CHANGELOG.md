@@ -2,6 +2,360 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.3.0](https://github.com/solidSpoon/DashPlayer/compare/v7.2.2...v7.3.0) (2026-12-19)
+
+
+### Features
+
+* **player:** 为播客加入错峰字幕与悬浮控制条并共用当前句操作 ([0a9a6fd](https://github.com/solidSpoon/DashPlayer/commit/0a9a6fd23c7304637f25df7662a3c60317f4abd7))
+* **player:** 改进播客字幕滚动和控制条，修复播客与全屏翻译漏触发 ([e0c39e0](https://github.com/solidSpoon/DashPlayer/commit/e0c39e018e26c6760d0cfdd51dee46121045a91e))
+
+
+### Bug Fixes
+
+* **player:** 播客仅对当前句启用查词并弱化前后句 ([004d575](https://github.com/solidSpoon/DashPlayer/commit/004d57555502c5f77dc8d1e74413310d53f5d076))
+* **player:** 让播客和全屏模式随当前句请求字幕翻译 ([11c810d](https://github.com/solidSpoon/DashPlayer/commit/11c810d454a45d04734a10f788b4ec7360a3cf40))
+
+## [7.2.2](https://github.com/solidSpoon/DashPlayer/compare/v7.2.1...v7.2.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **dictionary:** 保留带点缩写的原形并拒绝空白原形 ([d2ebed8](https://github.com/solidSpoon/DashPlayer/commit/d2ebed87e3ee2dbf12946e42f72c79323899d16f))
+* **dictionary:** 支持带点缩写，补充 JSON 解析失败日志并升级 AI SDK ([3d595f0](https://github.com/solidSpoon/DashPlayer/commit/3d595f0af68e55111ac37fb2e28f9e278976596d))
+* **dictionary:** 记录云端词典 JSON 解析失败时的模型原文和结束原因 ([fd0c2c7](https://github.com/solidSpoon/DashPlayer/commit/fd0c2c7b1382d8a216fa0e3745594100515b89b8))
+* **player:** 按实测缩放比例统一小窗和大窗字幕跟随滚动 ([5aec420](https://github.com/solidSpoon/DashPlayer/commit/5aec4202929b9f30612477345d9f43b2fa6f06e3))
+* **player:** 统一小窗和大窗的字幕跟随滚动，修正缩放后的定位偏差 ([90f2415](https://github.com/solidSpoon/DashPlayer/commit/90f2415ee071ef78f8d6d38b80253f2dc62fde60))
+
+## [7.2.1](https://github.com/solidSpoon/DashPlayer/compare/v7.2.0...v7.2.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **player:** 修复切句反复贴顶，在生成按钮展示字幕进度并避免重复提示 ([7b12035](https://github.com/solidSpoon/DashPlayer/commit/7b1203579da31d19c8eb969964ffb69cc1bf9ecc))
+* **player:** 切句时实时测量字幕边界，避免退出小窗后反复贴顶 ([ac0fa96](https://github.com/solidSpoon/DashPlayer/commit/ac0fa9602a6f09cfb96f82b8c29d928b111c6908))
+* **player:** 在生成按钮显示当前视频转录进度并避免重复提示 ([1a47475](https://github.com/solidSpoon/DashPlayer/commit/1a47475cc3ff08ebf3b160da5898b8c7f1fdef99))
+* **player:** 简化生词片段分析提示并突出提取数量和取消范围 ([0998645](https://github.com/solidSpoon/DashPlayer/commit/09986451bced3c9f0e2085b9c92cc9a3f0853bc6))
+* **player:** 简化裁切按钮的分析提示，突出片段数量和取消范围 ([790b254](https://github.com/solidSpoon/DashPlayer/commit/790b254d0fd7a0af0f146fb7e8f6e70a18b0dc99))
+
+## [7.2.0](https://github.com/solidSpoon/DashPlayer/compare/v7.1.1...v7.2.0) (2026-12-19)
+
+
+### Features
+
+* 内置两万条离线词条，支持字幕语境释义和词形纠正 ([3328592](https://github.com/solidSpoon/DashPlayer/commit/33285922d7088b92b75d0a8664a612e3f347d58a))
+* 在字幕词卡中流式展示语境释义并按原形和位置缓存 ([e6e81ba](https://github.com/solidSpoon/DashPlayer/commit/e6e81ba0db73a8f50f69d52623c721a7ee81df10))
+* 将翻译和词典偏好分组并固定禁用子项的位置 ([2c98670](https://github.com/solidSpoon/DashPlayer/commit/2c98670668e02d502d385a5bcb1fe92786455c34))
+* 按字幕词频和默认生词表批量生成离线词典 ([bbb89d2](https://github.com/solidSpoon/DashPlayer/commit/bbb89d277333ce080c66a6c1d4c463ea8c338a20))
+* 按文件版本将预制 JSONL 词典同步到本机数据库 ([7f8eadf](https://github.com/solidSpoon/DashPlayer/commit/7f8eadf46ae038cd959b97877cbae86584d766f7))
+* 本地推理优先处理查词并支持流式预览和进程健康检查 ([98ff25f](https://github.com/solidSpoon/DashPlayer/commit/98ff25f12145b58cd4aa4a7f9c88143dfb291523))
+* 用 20634 条预制释义替换示例词典 ([119be19](https://github.com/solidSpoon/DashPlayer/commit/119be199a99e0bbebc8303cf815b6564e8a492b9))
+* 统一字幕翻译的轻量本地回退和缓存分区并移除腾讯翻译 ([7c4b9e0](https://github.com/solidSpoon/DashPlayer/commit/7c4b9e0be514bb652592474321028b707d22e41b))
+* 补识别字幕漏句，优化本地查词和字幕翻译回退 ([ffa96eb](https://github.com/solidSpoon/DashPlayer/commit/ffa96ebfb5232ecfc653b0407d343cefa9857dee))
+
+
+### Bug Fixes
+
+* 取消单次查词失败后的全局冷却并保留格式校验诊断 ([2d5dfae](https://github.com/solidSpoon/DashPlayer/commit/2d5dfae33cc94466acb6c887a8c8579276f9908c))
+* 对字幕转录中有持续声音的长空档分批补识别 ([ba11678](https://github.com/solidSpoon/DashPlayer/commit/ba11678ce654d450ace07c1080ea8b073d04ea99))
+* 词卡分段显示加载骨架并在语境查询失败时提供重试 ([4144c73](https://github.com/solidSpoon/DashPlayer/commit/4144c730f06b6d5aca5b29ba29a374ac8a67a790))
+* 限制快捷键列表中隐藏控件的定位范围，避免设置页整体滚动 ([a42c73a](https://github.com/solidSpoon/DashPlayer/commit/a42c73a395aa7809b8b5332b6be3c5d28ba52cf5))
+
+## [7.1.1](https://github.com/solidSpoon/DashPlayer/compare/v7.1.0...v7.1.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **player:** 突出控制中心放大入口并保持浮钮原位切换 ([742b587](https://github.com/solidSpoon/DashPlayer/commit/742b58757f2a36e4c84b2db84c4c9a09e2802103))
+* **player:** 突出控制中心的放大入口，保持切换时按钮位置稳定 ([4ed134f](https://github.com/solidSpoon/DashPlayer/commit/4ed134f4b642c2008a65a8635edc56e1ae08bcfe))
+* 统一桌面端中英文字体，改善 Windows 字重层次 ([8ab18bc](https://github.com/solidSpoon/DashPlayer/commit/8ab18bcfae727d4ef0b95f6b4bbdcba1213735c1))
+* 统一桌面端中英文字体并保留字幕和学习原文的系统字体 ([3372e2c](https://github.com/solidSpoon/DashPlayer/commit/3372e2cfb6b25e7a2be9e0d185478898ed0a4c1c))
+
+## [7.1.0](https://github.com/solidSpoon/DashPlayer/compare/v7.0.0...v7.1.0) (2026-12-19)
+
+
+### Features
+
+* **chat:** 调整三栏学习页并在返回时恢复草稿选区 ([61214ad](https://github.com/solidSpoon/DashPlayer/commit/61214adcd4f4788818d832e116b433caa2ff03e4))
+* **shortcuts:** 支持在输入框内开关整句学习页并默认启用 ([f0ad9d6](https://github.com/solidSpoon/DashPlayer/commit/f0ad9d67ad5a2c73004d05051d39ca19ec54fb9f))
+* 优化整句学习页与输入快捷键，调整播放浮钮和移动端菜单图标 ([66fb009](https://github.com/solidSpoon/DashPlayer/commit/66fb009ac99d3a3384056021e9d5de46fe7193c1))
+
+
+### Bug Fixes
+
+* **mobile:** 用指南针和词典区分词汇漫游与词汇表 ([8fe2c42](https://github.com/solidSpoon/DashPlayer/commit/8fe2c4270d50ec6b061f47c36a471f8041e75e8d))
+* **player:** 统一面板切换与字幕定位悬浮按钮的外观 ([93c5c4c](https://github.com/solidSpoon/DashPlayer/commit/93c5c4cada26ef8d7463c4d45c7f1e81d7c52c80))
+* **player:** 让顶行操作避开标题栏并对齐窗口按钮与面板圆角 ([63bfba3](https://github.com/solidSpoon/DashPlayer/commit/63bfba30e58b74a7d680eb79cfb3b1290b417849))
+* **player:** 让顶行操作避开标题栏并对齐窗口按钮与面板圆角 ([4b7dcf0](https://github.com/solidSpoon/DashPlayer/commit/4b7dcf086731340ac5b41ce53ae199e5db6e351c))
+* **settings:** 保持录制快捷键时的弹窗高度和按钮位置稳定 ([96fa214](https://github.com/solidSpoon/DashPlayer/commit/96fa214f959f77ab5791ef1f8b6b9044f9eb630b))
+
+## [7.0.0](https://github.com/solidSpoon/DashPlayer/compare/v6.33.0...v7.0.0) (2026-12-18)
+
+
+### Features
+
+* **desktop:** 下载记录支持按日期分组和收起，优化下载入口与任务详情 ([07699af](https://github.com/solidSpoon/DashPlayer/commit/07699af64750bdc67e308386950ae809bc4bb200))
+* **desktop:** 优化快捷键检索与录制并保留鼠标松开后的输入焦点 ([1a86da9](https://github.com/solidSpoon/DashPlayer/commit/1a86da942fdf50db034e79e411439bd6720caa25))
+* **desktop:** 优化收藏片段筛选与原句排版，扩大双语播放区 ([aad45c2](https://github.com/solidSpoon/DashPlayer/commit/aad45c2350c45a1ac949c62d9d515787bccfe77a))
+* **desktop:** 优化词汇工坊布局与片段选中样式，适配窄窗口 ([12175cc](https://github.com/solidSpoon/DashPlayer/commit/12175ccc14afc53fd4deb5e5f0a44ab97d0d6f72))
+* **desktop:** 统一外观设置布局并按实际字幕字号预览 ([43b16ca](https://github.com/solidSpoon/DashPlayer/commit/43b16cad7de84f7da37f912a9235e0abe841c2c9))
+* **desktop:** 统一字幕生成与播放修复的任务布局和进度展示 ([56b8c5f](https://github.com/solidSpoon/DashPlayer/commit/56b8c5f34c8ad72b79ab438ffe4d5c05c4eed34d))
+* **desktop:** 统一文件浏览器样式，保留已播放文件的正常显示 ([fd658b6](https://github.com/solidSpoon/DashPlayer/commit/fd658b61f26b489e61bec2e1b86ee637d6c05f8b))
+* **desktop:** 统一桌面界面，优化首页、设置中心和播放训练控件 ([f177663](https://github.com/solidSpoon/DashPlayer/commit/f1776638ca6e392e1a04710885cff4f650905b63))
+* **desktop:** 统一设置分组与滚动条并整理本地资源和空间清理操作 ([527bdb4](https://github.com/solidSpoon/DashPlayer/commit/527bdb47c4502e165e064c0ef252d74e3114c081))
+* **desktop:** 记住星星合体状态并加入视线跟随和眨眼动效 ([a69627a](https://github.com/solidSpoon/DashPlayer/commit/a69627a0779d18399bebabb5edc4ab4b5c66459e))
+* **desktop:** 设置中心支持收起二级导航并统一双侧栏布局 ([cfbc056](https://github.com/solidSpoon/DashPlayer/commit/cfbc056916ae25b457ae9ad1b19ad1d71363e925))
+* **desktop:** 配音导出展示录音波形，与收藏片段共用封面播放动效 ([c7b78e0](https://github.com/solidSpoon/DashPlayer/commit/c7b78e014432137447a9144723b683be50ed40e6))
+* **desktop:** 重设计启动首页并同步最近观看记录和播放进度 ([0928746](https://github.com/solidSpoon/DashPlayer/commit/092874614323f3bfb2edebc4e0d12fd152d2f367))
+* **player:** 统一悬浮控制条与播放菜单，支持直接输入训练参数 ([2afd729](https://github.com/solidSpoon/DashPlayer/commit/2afd729240d7e35ed82ca270d3d7325a706881aa))
+* **settings:** 记住设置中心二级导航的折叠状态 ([8b01723](https://github.com/solidSpoon/DashPlayer/commit/8b01723ffc455c960de55c53c98864c5fdbcd1a8))
+* 将播放控制区改为从悬浮播放器背后升起的仪表盘 ([8ee852d](https://github.com/solidSpoon/DashPlayer/commit/8ee852da3bd710ed81e148e4de1b6705fe1ff33d))
+
+
+### Bug Fixes
+
+* **desktop:** 减轻封面蒙层并降低声波动效幅度 ([9bece49](https://github.com/solidSpoon/DashPlayer/commit/9bece4979b990653b9addf93e3af3035ad0eef38))
+* **desktop:** 用封面外轮廓标记当前视频并精简配音试听控件 ([1ebec2e](https://github.com/solidSpoon/DashPlayer/commit/1ebec2e0d53eb854fc8d428bf3ed98ba5e7b1d23))
+* **desktop:** 降低词汇工坊选中单词的背景对比度 ([84e544a](https://github.com/solidSpoon/DashPlayer/commit/84e544ae35c71a1f21f89bdac76a356c3f1118cb))
+* **video-learning:** 避免词汇工坊首次选词和释义更新时视频跳动 ([ea7cbd1](https://github.com/solidSpoon/DashPlayer/commit/ea7cbd1993b1da1aba95dfcf1061ece4b3aefb89))
+* 降低共用文件列表的标题字重 ([7ee1aec](https://github.com/solidSpoon/DashPlayer/commit/7ee1aecee96927998ee0f6118094c4ccead885bd))
+
+
+### Miscellaneous Chores
+
+* release 7.0.0 ([cb18205](https://github.com/solidSpoon/DashPlayer/commit/cb18205d5d06be045ccb8560ec3045bd31dce03e))
+
+## [6.33.0](https://github.com/solidSpoon/DashPlayer/compare/v6.32.1...v6.33.0) (2026-12-17)
+
+
+### Features
+
+* **android:** 接入遵循系统设置的轻触反馈 ([eee72dc](https://github.com/solidSpoon/DashPlayer/commit/eee72dcfde2af3036bbd6cbbcc23aa4dc11bb53f))
+* **android:** 支持播放和词汇漫游自动进入系统画中画 ([cf17032](https://github.com/solidSpoon/DashPlayer/commit/cf17032f6286cee8da77eda179244754bacab24f))
+* **brand:** 增加立体星星和图标搭档素材并更新安装动画 ([a88269e](https://github.com/solidSpoon/DashPlayer/commit/a88269eb7d04322104410eebe6ebe9cec86f447d))
+* **desktop:** 点击侧栏图标切换星星与字母的合体动画 ([ac50968](https://github.com/solidSpoon/DashPlayer/commit/ac5096870eda21b95c326607faf5403ec0f06314))
+* **mobile:** 为漫游当前句补译并预加载相邻词条译文 ([f5ca2d9](https://github.com/solidSpoon/DashPlayer/commit/f5ca2d94688c6f8ec4447b90aaeeb26bda752d70))
+* **mobile:** 完善安卓分享下载、字幕与画中画体验，更新移动端界面和品牌动效 ([c57127b](https://github.com/solidSpoon/DashPlayer/commit/c57127b917469214aba0883153294dd9aff36e73))
+* **mobile:** 接入逐句训练和连续倍速调节并优化播放设置 ([280aba6](https://github.com/solidSpoon/DashPlayer/commit/280aba6d93227da1b6be62eaac38d106ed04bfaa))
+* **mobile:** 更新侧栏和最近学习页并接入品牌动效与等宽语言选择 ([fd6d9b4](https://github.com/solidSpoon/DashPlayer/commit/fd6d9b41fa78e618d528c546f562898b79b42091))
+* **mobile:** 观看达标后沿用桌面端设置自动裁切生词片段 ([08721b7](https://github.com/solidSpoon/DashPlayer/commit/08721b76e8a14f1549cd0c2ef3662b9709028ed7))
+
+
+### Bug Fixes
+
+* **desktop:** 扩展侧栏动画透明画布并保持字母大小一致 ([2746ef3](https://github.com/solidSpoon/DashPlayer/commit/2746ef3ed9c565a11793910525132c843617b29f))
+* **desktop:** 星星与字母合体后还原原图标的纯黄色星形 ([84844a8](https://github.com/solidSpoon/DashPlayer/commit/84844a8e33895a60e06d4b0fbba93830ed35128b))
+* **mobile:** 使用逐帧动画保证 iOS 切换主题时重播星星碰撞 ([72d0272](https://github.com/solidSpoon/DashPlayer/commit/72d027274d44c4ffa095eb4f325733a1146a87ae))
+* **mobile:** 修复 iOS 侧栏语言胶囊未包住英文按钮的问题 ([bbead44](https://github.com/solidSpoon/DashPlayer/commit/bbead4405851ad64daf2cca5363fab679c91929c))
+* **mobile:** 在播放页统一检查字幕并同步转录进度与增量译文 ([48db8ff](https://github.com/solidSpoon/DashPlayer/commit/48db8ff4290129914c2c69ef5fb92c7b6663e999))
+* **mobile:** 接收安卓分享链接并自动启动下载 ([b4f8089](https://github.com/solidSpoon/DashPlayer/commit/b4f8089056222ea1d04dd347e3de2c3581f8f268))
+
+
+### Performance Improvements
+
+* **mobile:** 优化漫游翻页减速、回弹和底部留白 ([8ce0b18](https://github.com/solidSpoon/DashPlayer/commit/8ce0b184ed5586ec1db7b42448eda3051571442e))
+
+## [6.32.1](https://github.com/solidSpoon/DashPlayer/compare/v6.32.0...v6.32.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **mobile-web:** 修复 Android WebView 封面切视频首帧偶发黑闪 ([5226132](https://github.com/solidSpoon/DashPlayer/commit/5226132533ef096a8a95efde4eb49c43011d03ca))
+* **mobile-web:** 修复 Android WebView 封面切视频首帧偶发黑闪 ([ad1a22c](https://github.com/solidSpoon/DashPlayer/commit/ad1a22cc69f1bc1c70efe2d44c2204ec87506aef))
+
+## [6.32.0](https://github.com/solidSpoon/DashPlayer/compare/v6.31.0...v6.32.0) (2026-12-13)
+
+
+### Features
+
+* **mobile:** 升级手机网页端抖音式全屏词汇漫游、精确首帧封面与安卓极简 WebView 外壳 ([5609771](https://github.com/solidSpoon/DashPlayer/commit/5609771dd1610288cc41f5b3c6f0db946f994a20))
+
+
+### Bug Fixes
+
+* **backend:** 词汇片段封面支持按精确起播时间截帧以对齐视频首帧 ([3557ddf](https://github.com/solidSpoon/DashPlayer/commit/3557ddfe7ce8ac80b117be5efb92033caf32b4f1))
+
+
+### Performance Improvements
+
+* **mobile-web:** 优化抖音式词汇漫游翻页流畅度、固定常驻层与首帧无痕衔接 ([bd6f8cf](https://github.com/solidSpoon/DashPlayer/commit/bd6f8cf42e9bba111166b6a7de24c60ad824ac53))
+
+## [6.31.0](https://github.com/solidSpoon/DashPlayer/compare/v6.30.0...v6.31.0) (2026-12-13)
+
+
+### Features
+
+* **android:** 优化词汇漫游布局并支持盲听、自动漫游和延后复习 ([3e97999](https://github.com/solidSpoon/DashPlayer/commit/3e9799931fe90671644b147d5d943742047a30f3))
+* **android:** 在侧边栏和设置页提醒手机与电脑端版本不一致 ([2f6e8ff](https://github.com/solidSpoon/DashPlayer/commit/2f6e8ffbec4cb5e20352c333790f32fae16f13b5))
+* **android:** 在侧边栏和设置页提醒手机与电脑端版本不一致 ([fbdef63](https://github.com/solidSpoon/DashPlayer/commit/fbdef63a5d59abeccc6f0e780f2ea0a83a9997dc))
+* **backend:** 支持词汇片段 H.264 兼容转码、封面缩略图接口与移动端跨域 ([83fc1d6](https://github.com/solidSpoon/DashPlayer/commit/83fc1d6a292fee6d8298fe664ca0221f379d6ab7))
+* **mobile-web:** 重构手机网页端架构并升级播放页与抖音式全屏词汇漫游 ([411b5d7](https://github.com/solidSpoon/DashPlayer/commit/411b5d70cf784a94743f5b7e7dbe85b09ebfac43))
+* **mobile:** 统一手机网页端与安卓远程外壳，重构播放页与抖音式全屏词汇漫游 ([93f54c6](https://github.com/solidSpoon/DashPlayer/commit/93f54c6c7baba424406d2153b1992d415208dc38))
+
+## [6.30.0](https://github.com/solidSpoon/DashPlayer/compare/v6.29.2...v6.30.0) (2026-12-12)
+
+
+### Features
+
+* **android:** 字幕列表增加固定中心瞄准槽、重播微回弹动效与防打架滚动 ([3dba03f](https://github.com/solidSpoon/DashPlayer/commit/3dba03f63c4e2f0ea3b04278da298a314d8d940a))
+* **android:** 接入远程下载聊天页、动态生成字幕、共享播放模式与播放体验优化 ([d48f4b2](https://github.com/solidSpoon/DashPlayer/commit/d48f4b265f306d41320b6bb8b8569a2f229ccd42))
+* **android:** 调宽全屏中间重播点击区（边缘封顶 160dp）并在浮层展开时指示分区边界 ([2b2859f](https://github.com/solidSpoon/DashPlayer/commit/2b2859f2882d37081ec0ecc73b5403d6a6299e5b))
+* **mobile-web:** 同步全屏分区域点按、滑动手势、双语查词字幕与四向安全区避让 ([a3b70ab](https://github.com/solidSpoon/DashPlayer/commit/a3b70abaf0b0f58f67554c837159e89eb0011cd2))
+* **mobile-web:** 同步固定主字幕与无滚动字幕槽位，修复词汇漫游视频遮挡与字幕点击跳播 ([db3c86d](https://github.com/solidSpoon/DashPlayer/commit/db3c86dd655e7ef4f128386275e2d90068836bc5))
+* **mobile-web:** 同步远程下载聊天页、动态生成字幕、共享播放模式预设与跨端进度同步 ([191463e](https://github.com/solidSpoon/DashPlayer/commit/191463ec8696999f78c1dea0f4cd1f05d14bec01))
+* **mobile-web:** 对齐 Android 端横竖屏布局、词汇漫游主句单句循环与词汇表交互 ([8805883](https://github.com/solidSpoon/DashPlayer/commit/88058834f8b4ccc584719fa56aaceb37804151c2))
+* **mobile-web:** 新增侧边抽屉导航、词汇漫游与词汇表页面 ([e1a1ef3](https://github.com/solidSpoon/DashPlayer/commit/e1a1ef3e090d8bc4ee2a62ed2eae1406c8f72feb))
+* **mobile:** 新增手机端远程下载、字幕生成、共享播放模式预设与跨端进度同步接口 ([d3a2d7c](https://github.com/solidSpoon/DashPlayer/commit/d3a2d7c388bc45d58770e771ca89687cbb251731))
+* **mobile:** 移动端与网页端远程下载、固定字幕槽位、词汇漫游与横竖屏布局对齐 ([90893c8](https://github.com/solidSpoon/DashPlayer/commit/90893c8e7b8a2266afee7a2ceb6116c1382653b6))
+* **mobile:** 移除底部控制坞，统一改为固定行高与定点居中盲点字幕交互 ([441942e](https://github.com/solidSpoon/DashPlayer/commit/441942efd4bcf5241856151f5ca05e89aaccf8a7))
+
+
+### Bug Fixes
+
+* **android:** 按 playWhenReady 控制悬浮浮层，修复重播与切句时闪现暂停菜单 ([43f6531](https://github.com/solidSpoon/DashPlayer/commit/43f653161f1b55aa8f588f06634037594ca6032b))
+* **android:** 淡化中心瞄准槽并改为像素级精确滚距，消除字幕行滚动浮动 ([bb0cacd](https://github.com/solidSpoon/DashPlayer/commit/bb0cacd1755a13260ee93d7103d663e5b57fd265))
+* **android:** 竖屏主字幕区改为固定高度，彻底消除下方字幕槽位上下顶动 ([e750031](https://github.com/solidSpoon/DashPlayer/commit/e75003164d4efdc03389d80e3104a920ae07187c))
+* **mobile-web:** 修复首页左上角侧边抽屉按钮因父级 pointer-events 禁用无法点击 ([01deb95](https://github.com/solidSpoon/DashPlayer/commit/01deb95c7beb7fd6cbb8fa1341672e77b88eccfb))
+
+## [6.29.2](https://github.com/solidSpoon/DashPlayer/compare/v6.29.1...v6.29.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **build:** 移除 Windows MSI 背景图 DashPlayer 标题下方的黄色横线 ([6c32700](https://github.com/solidSpoon/DashPlayer/commit/6c32700d06c5d37e47832cf7e23156223671ad29))
+* **build:** 移除 Windows MSI 背景图 DashPlayer 标题下方的黄色横线 ([bc450ba](https://github.com/solidSpoon/DashPlayer/commit/bc450ba4ecde16ae8caf80ca58f7506bad16a999))
+* remove floating sidebar translation hidden chip ([5651780](https://github.com/solidSpoon/DashPlayer/commit/565178059b2f3fe0a38bdd54f5e1a458d91c6c3e))
+* remove floating sidebar translation hidden chip ([c5a2e3a](https://github.com/solidSpoon/DashPlayer/commit/c5a2e3a110ebf4636ac58e63be4f0da531ce84ef))
+
+## [6.29.1](https://github.com/solidSpoon/DashPlayer/compare/v6.29.0...v6.29.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **ci:** 补充 gh release 命令的 --repo 参数，修复无 checkout 目录时发版失败 ([59ae5a8](https://github.com/solidSpoon/DashPlayer/commit/59ae5a8e343562990a239eb48682097024188ef3))
+* **ci:** 补充 gh release 命令的 --repo 参数，修复无 checkout 目录时发版失败 ([5bdba8e](https://github.com/solidSpoon/DashPlayer/commit/5bdba8eebf7e55b367a109f5920737fe3196d313))
+
+## [6.29.0](https://github.com/solidSpoon/DashPlayer/compare/v6.28.0...v6.29.0) (2026-12-12)
+
+
+### Features
+
+* **android:** 补充应用桌面图标与自适应图标资源 ([88c6007](https://github.com/solidSpoon/DashPlayer/commit/88c600737ca2d93f4346dd05d05d7c12798069df))
+* **android:** 补充应用桌面图标与自适应图标资源 ([b5b455c](https://github.com/solidSpoon/DashPlayer/commit/b5b455c2722f7c90fa7c8b1045ae543b30a7cfae))
+* **build:** 美化 Windows MSI 安装向导贴图并固定 UpgradeCode ([520fd33](https://github.com/solidSpoon/DashPlayer/commit/520fd33b3f6707fb6a7b993177162134a4db0445))
+* **build:** 美化 Windows MSI 安装向导贴图并固定 UpgradeCode ([a7e4fae](https://github.com/solidSpoon/DashPlayer/commit/a7e4faead190c6e94e475bf92812c5cc4aa69bd4))
+* 重构播放模式并合并倍速、句末停顿与可自定义预设 ([06f2f7c](https://github.com/solidSpoon/DashPlayer/commit/06f2f7cd81928c70a95f7ab09383dae0ee792c6e))
+* 重构播放模式并合并倍速、句末停顿与可自定义预设 ([c3011a8](https://github.com/solidSpoon/DashPlayer/commit/c3011a81fba7f350a4c4a47758a0b7cf09df4352))
+
+
+### Bug Fixes
+
+* **build:** 替换 Windows 安装动画为贴纸双人组，解决白色背景下轮廓融合问题 ([ece32d4](https://github.com/solidSpoon/DashPlayer/commit/ece32d471c2360cf8ad1ad74487cef816e92da60))
+* **build:** 替换 Windows 安装动画为贴纸双人组，解决白色背景下轮廓融合问题 ([62c80e7](https://github.com/solidSpoon/DashPlayer/commit/62c80e7c09cb05aba89ed075f241c72c64121ed9))
+* **player:** 修复 Windows 下视频跳转卡顿，移除破坏硬件叠加层的容器滤镜并优化跳转与字幕渲染 ([50ae165](https://github.com/solidSpoon/DashPlayer/commit/50ae1650df3557ed48491dd936e4ddd5b3ed3048))
+* **player:** 修复 Windows 下视频跳转卡顿，移除破坏硬件叠加层的容器滤镜并优化跳转与字幕渲染 ([a8ca3be](https://github.com/solidSpoon/DashPlayer/commit/a8ca3be3ab1b0c275a95e2caccb6911570ff89d7))
+* **ui:** 修复 Windows 非首屏页面顶部标题栏无法拖拽的问题 ([c0d7e72](https://github.com/solidSpoon/DashPlayer/commit/c0d7e72d115e83ec436c1908f4876fee6abfc2ed))
+* **ui:** 修复 Windows 非首屏页面顶部标题栏无法拖拽的问题 ([3fbd1bd](https://github.com/solidSpoon/DashPlayer/commit/3fbd1bda9cf76ba2258658a24651f178f2040b40))
+
+## [6.28.0](https://github.com/solidSpoon/DashPlayer/compare/v6.27.0...v6.28.0) (2026-12-06)
+
+
+### Features
+
+* **android:** 新增 Android 原生客户端 ([43323aa](https://github.com/solidSpoon/DashPlayer/commit/43323aa5a93ded95730795ba6599b793fa251d62))
+* **mobile:** 新增词汇漫游、完整词汇表与掌握状态移动端接口 ([fafc834](https://github.com/solidSpoon/DashPlayer/commit/fafc834d68ce11ac27d299cca64fbe9e2ec529af))
+* 新增 Android 原生客户端并配置自动化 APK 发版 ([effc9bf](https://github.com/solidSpoon/DashPlayer/commit/effc9bfca29cadc7a1a5230d29fff780b2bf9ae7))
+
+## [6.27.0](https://github.com/solidSpoon/DashPlayer/compare/v6.26.1...v6.27.0) (2026-12-06)
+
+
+### Features
+
+* **transcription:** 新增字幕生成分句长度档位（标准/完整句） ([27f71ed](https://github.com/solidSpoon/DashPlayer/commit/27f71ed04d43ec4fdf9af100d0a63764757b3227))
+* **transcription:** 新增字幕生成分句长度档位并优化播放控制面板 ([7f72ded](https://github.com/solidSpoon/DashPlayer/commit/7f72ded62f7e71fbc90dead8cbd7a98fb7a48e56))
+
+
+### Bug Fixes
+
+* **player:** 修复增量字幕头插时侧栏反复跳底再滚顶并稳定列表渲染 ([edf72c3](https://github.com/solidSpoon/DashPlayer/commit/edf72c308ce2e805182cee44a9d73278ea60639d))
+* **player:** 修复增量字幕头插滚动跳动并优化前方缓冲调度与分层推送 ([ea8caac](https://github.com/solidSpoon/DashPlayer/commit/ea8caaca317171d2d7b040661f83deab8fd30192))
+
+
+### Performance Improvements
+
+* **transcription:** 优先补齐播放位置前方缓冲并按距离分层节流增量推送 ([9ec068c](https://github.com/solidSpoon/DashPlayer/commit/9ec068cec6bc24c5a97f98c1df92b1f7642dadb1))
+
+## [6.26.1](https://github.com/solidSpoon/DashPlayer/compare/v6.26.0...v6.26.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **migration:** 将数据库迁移目录扫描移入异常捕获避免绕过恢复页 ([1c95145](https://github.com/solidSpoon/DashPlayer/commit/1c951457fba6a69f71a90965497ff8bef09e8c7b))
+* **transcription:** 改为静音切分短片单进程批量流式识别并按词对齐合并 ([6e5da6c](https://github.com/solidSpoon/DashPlayer/commit/6e5da6c0e1b54b769ba1d8f422ab2be821a94f95))
+* **transcription:** 改为静音短片单进程批量流式识别并废弃 sherpa-onnx 字幕识别引擎 ([825e746](https://github.com/solidSpoon/DashPlayer/commit/825e746e991d7a700e10279821557c8c39ace707))
+
+## [6.26.0](https://github.com/solidSpoon/DashPlayer/compare/v6.25.0...v6.26.0) (2026-12-05)
+
+
+### Features
+
+* **playback-repair:** 重构播放修复为受管修复版、精准探测、硬件加速与左下角通知堆栈 ([74019b6](https://github.com/solidSpoon/DashPlayer/commit/74019b665b123e40e0d4f155a8b8e006e7c54c57))
+* **playback-repair:** 重构播放修复为受管修复版、精准编解码探测、硬件加速与左下角通知堆栈 ([ef1e27b](https://github.com/solidSpoon/DashPlayer/commit/ef1e27b539d5fde952ef21f47a5cdea8a0f49990))
+* support seamless hover video preview across media lists ([274d9a5](https://github.com/solidSpoon/DashPlayer/commit/274d9a55bea697e385e393226e1f7af172c9259a))
+* support seamless hover video preview across media lists ([5a668bc](https://github.com/solidSpoon/DashPlayer/commit/5a668bccb12f3444125d15b5167160004e523f5d))
+* **vocabulary-studio:** sort mastered words by recently mastered time ([356d8e3](https://github.com/solidSpoon/DashPlayer/commit/356d8e3ef1f7a0c5f30dd93b7908eeabc80cfeb4))
+* **vocabulary-studio:** sort mastered words by recently mastered time ([f71dc9a](https://github.com/solidSpoon/DashPlayer/commit/f71dc9a5d43b50607e3c2a0caa9f693ba4b16b91))
+
+
+### Bug Fixes
+
+* **vocabulary-studio:** keep current word selected after marking mastered ([5614f12](https://github.com/solidSpoon/DashPlayer/commit/5614f12ec199eb5b0d1936a05e222fbd280d34cc))
+
+## [6.25.0](https://github.com/solidSpoon/DashPlayer/compare/v6.24.0...v6.25.0) (2026-12-05)
+
+
+### Features
+
+* **video-learning:** 压缩词汇片段编码与上下文并在存储设置新增多余片段清理 ([2cda0e4](https://github.com/solidSpoon/DashPlayer/commit/2cda0e48ab3a035910611a7a3a6025d43f8a6c90))
+* 重构词汇工坊沉浸浏览体验并新增已掌握、片段不喜欢与观看自动剪裁 ([9219c31](https://github.com/solidSpoon/DashPlayer/commit/9219c311bcf0f0fdb36cef9c3c28e7f584b6f792))
+* 重构词汇工坊沉浸浏览体验并新增已掌握、片段不喜欢与观看自动剪裁 ([33adc5d](https://github.com/solidSpoon/DashPlayer/commit/33adc5da4a9f5e3c41f7112166e700c3985b7a1d))
+
+
+### Bug Fixes
+
+* **video-learning:** 修复词汇工坊同步与分页缺陷并优化剪裁存储效率与模块结构 ([771dfc7](https://github.com/solidSpoon/DashPlayer/commit/771dfc7332ed1a4b6851cef61460380a9dd03ecd))
+* **video-learning:** 消除字幕切句与自动剪裁开关跳变并美化词表下拉模板 ([959df56](https://github.com/solidSpoon/DashPlayer/commit/959df56886c828d7a8a2e1500c0d3ff45e1d05bd))
+
+## [6.24.0](https://github.com/solidSpoon/DashPlayer/compare/v6.23.0...v6.24.0) (2026-12-04)
+
+
+### Features
+
+* **player:** 新增播完本句进下一句快捷键与界面提示 ([0d3f9ac](https://github.com/solidSpoon/DashPlayer/commit/0d3f9acd4447e4090c695621d60706bba4e17577))
+* **player:** 新增播完本句进下一句快捷键与界面提示 ([89f7240](https://github.com/solidSpoon/DashPlayer/commit/89f7240ada8bf2ce69efe86c2ded1af6c2ddbc32))
+* **player:** 新增精听实时音频优化功能 ([f0f1e4a](https://github.com/solidSpoon/DashPlayer/commit/f0f1e4a8c3709f7249067c7d2edbeac5a90cb241))
+* **player:** 新增精听实时音频优化功能 ([2a89fd1](https://github.com/solidSpoon/DashPlayer/commit/2a89fd11c9b666291deaef3bf267c8eb5a998d88))
+
+
+### Bug Fixes
+
+* **ai:** 优化本地模型资源占用与空闲释放并区分队列取消语义 ([7d7af7d](https://github.com/solidSpoon/DashPlayer/commit/7d7af7d7114ab7f2a440ccb8e2ff13635fbc4f3c))
+* **download:** 进入下载页默认展示新建下载界面 ([723173f](https://github.com/solidSpoon/DashPlayer/commit/723173f35155b8bbfac787e6d64ae87ede04ce63))
+* **dubbing:** 优化配音录音音频处理、混音淡入淡出与试听音量同步 ([9d753f4](https://github.com/solidSpoon/DashPlayer/commit/9d753f4dd65f8852c77b1c74ca8e3fa216e7bcf1))
+* **dubbing:** 优化配音录音音频处理、混音淡入淡出与试听音量同步 ([1d6d398](https://github.com/solidSpoon/DashPlayer/commit/1d6d3984599c50a3cab8b1edf720edbb0cb9c9cf))
+* **favourite:** 修复离开再返回收藏页继续播放问题并优化页面结构 ([97acef2](https://github.com/solidSpoon/DashPlayer/commit/97acef27f62c744fcd2dc11830ef8b91b67d6a91))
+* **i18n:** 修正单句循环与单句重播的快捷键文案与提示错位 ([3d593f8](https://github.com/solidSpoon/DashPlayer/commit/3d593f8435c6b9df29efeb7b2b9190f8b4fbecf8))
+* **log:** 重构日志脱敏、轮转预算与 IPC 摘要策略以提升信噪比 ([96e0c97](https://github.com/solidSpoon/DashPlayer/commit/96e0c97c9653f7b80ae3f3db15cfb45baac9dd39))
+* **log:** 重构日志脱敏、轮转预算与 IPC 摘要策略以提升信噪比 ([27815d2](https://github.com/solidSpoon/DashPlayer/commit/27815d26568d5894d6c78bb30272f3dbcca6f4ed))
+* **player:** 修复侧边字幕合并卡片视觉色差与重复当前句跳转问题 ([7624ccb](https://github.com/solidSpoon/DashPlayer/commit/7624ccbee2b9d2a3fe3e8ae3cb25b36bf45862f8))
+* **player:** 修复侧边字幕合并卡片色差与边框缺口并移除句间分割线 ([9b6745a](https://github.com/solidSpoon/DashPlayer/commit/9b6745a0c5453307d140dacf1bb35443634f828d))
+* **player:** 修复存在合并选区时重复当前句误跳回合并组的问题 ([f6a7d4b](https://github.com/solidSpoon/DashPlayer/commit/f6a7d4bf3063509a9e73f531d769c9a4b8755ed8))
+* **player:** 修复拖动进度条后切句异常与进度条冻结问题 ([7e1618b](https://github.com/solidSpoon/DashPlayer/commit/7e1618b774bc2098723ae87329ba8a143adac82d))
+* **player:** 修复拖动进度条后切句异常与进度条冻结问题 ([a994c4a](https://github.com/solidSpoon/DashPlayer/commit/a994c4a19c2c14d182406ff6cbac8eb93cb94bc7))
+* **repair:** 源文件更新后不再优先使用过期的 HTML5 修复产物 ([b50a1aa](https://github.com/solidSpoon/DashPlayer/commit/b50a1aab85beeb26474ffdf5a4316931dd36304f))
+* 修复 [#245](https://github.com/solidSpoon/DashPlayer/issues/245) 遗留问题并优化本地模型性能与调度策略 ([58f6f12](https://github.com/solidSpoon/DashPlayer/commit/58f6f12d985ae106f7892863b9e2c48af4c4c0d4))
+* 修复收藏片段页切回继续播放与下载页默认新建界面 ([a11e122](https://github.com/solidSpoon/DashPlayer/commit/a11e12241a450f1cf1c5eec7cea538a79c3d24e1))
+
 ## [6.23.0](https://github.com/solidSpoon/DashPlayer/compare/v6.22.1...v6.23.0) (2026-11-29)
 
 

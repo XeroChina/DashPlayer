@@ -3,7 +3,6 @@ import type { ProxySettingSaveVO } from '@/common/contracts/proxy-setting-vo';
 import type { AppearanceSettingVO } from '@/common/contracts/appearance-setting-vo';
 import type { EngineSelectionSettingVO } from '@/common/types/vo/engine-selection-setting-vo';
 import type { ServiceCredentialSettingSaveVO } from '@/common/types/vo/service-credentials-setting-vo';
-import type { TranscriptionEngine } from '@/common/contracts/transcription-engine';
 import type { ShortcutSettingSaveVO } from '@/common/types/vo/shortcut-setting-vo';
 import type { MobileAccessSettingSaveVO } from '@/common/contracts/mobile-access-setting-vo';
 import { backendClient } from '@/fronted/infrastructure/electron/backendClient';
@@ -147,34 +146,6 @@ export const settingsApi = {
         backendClient.call('settings/service-credentials/save', settings),
 
     /**
-     * 查询 Parakeet 模型状态。
-     *
-     * @returns 当前模型状态。
-     */
-    getParakeetModelStatus: () => backendClient.call('parakeet/models/status'),
-
-    /**
-     * 下载 Parakeet 模型。
-     *
-     * @returns 下载任务结果。
-     */
-    downloadParakeetModel: () => backendClient.call('parakeet/models/download'),
-
-    /**
-     * 取消 Parakeet 模型下载。
-     *
-     * @returns 取消结果。
-     */
-    cancelParakeetModelDownload: () => backendClient.call('parakeet/models/cancel-download'),
-
-    /**
-     * 删除 Parakeet 模型。
-     *
-     * @returns 删除完成后结束。
-     */
-    deleteParakeetModel: () => backendClient.call('parakeet/models/delete'),
-
-    /**
      * 查询 whisper.cpp 模型状态。
      *
      * @returns 当前模型状态。
@@ -201,15 +172,6 @@ export const settingsApi = {
      * @returns 删除完成后结束。
      */
     deleteWhisperCppModel: () => backendClient.call('whisper-cpp/models/delete'),
-
-    /**
-     * 保存本地语音识别引擎设置。
-     *
-     * @param engine 目标引擎。
-     * @returns 保存完成后结束。
-     */
-    saveTranscriptionEngine: (engine: TranscriptionEngine) =>
-        backendClient.call('settings/transcription-engine/save', engine),
 
     /**
      * 查询 Sherpa TTS 模型状态。
@@ -327,6 +289,34 @@ export const settingsApi = {
      * @returns 同步结果。
      */
     syncVideoLearningFromOss: () => backendClient.call('video-learning/sync-from-oss'),
+
+    /**
+     * 预览清理超出每个单词保留上限的词汇工坊片段。
+     *
+     * @param maxClipsPerWord 每个单词保留的最大片段数。
+     * @returns 预览统计结果。
+     */
+    previewPruneWordClips: (maxClipsPerWord: number) =>
+        backendClient.call('video-learning/preview-prune-clips', { maxClipsPerWord }),
+
+    /**
+     * 清理超出每个单词保留上限的词汇工坊片段并释放磁盘空间。
+     *
+     * @param maxClipsPerWord 每个单词保留的最大片段数。
+     * @returns 清理结果。
+     */
+    pruneWordClips: (maxClipsPerWord: number) =>
+        backendClient.call('video-learning/prune-clips', { maxClipsPerWord }),
+
+    /**
+     * 查询播放修复受管缓存占用摘要。
+     */
+    getRepairCacheSummary: () => backendClient.call('repair/cache-summary'),
+
+    /**
+     * 清理所有闲置的播放修复受管缓存并释放磁盘空间。
+     */
+    clearRepairCache: () => backendClient.call('repair/clear-cache'),
 
     /**
      * 重置数据库。

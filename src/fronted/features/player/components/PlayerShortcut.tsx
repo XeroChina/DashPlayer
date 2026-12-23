@@ -42,7 +42,7 @@ const process = (values: string) => values
  * 注册播放器页快捷键，并在快捷键配置变化后即时重绑。
  *
  * 学习页打开期间全部播放类快捷键停用（enabled: false），避免学习时误触改变播放状态；
- * 只有开关学习页的快捷键保持可用，否则用户无法用键盘退出学习页。
+ * 学习页开关可按设置在输入框内生效，输入法组字期间不拦截，长按只切换一次。
  */
 export default function PlayerShortCut() {
     const {
@@ -73,6 +73,7 @@ export default function PlayerShortCut() {
         playPause: s.values.get('shortcut.playPause') ?? '',
         repeatSingleSentence: s.values.get('shortcut.repeatSingleSentence') ?? '',
         autoPause: s.values.get('shortcut.autoPause') ?? '',
+        passThroughNextSentence: s.values.get('shortcut.passThroughNextSentence') ?? '',
         toggleEnglishDisplay: s.values.get('shortcut.toggleEnglishDisplay') ?? '',
         toggleChineseDisplay: s.values.get('shortcut.toggleChineseDisplay') ?? '',
         toggleBilingualDisplay: s.values.get('shortcut.toggleBilingualDisplay') ?? '',
@@ -86,6 +87,7 @@ export default function PlayerShortCut() {
         aiChat: s.values.get('shortcut.aiChat') ?? '',
         addClip: s.values.get('shortcut.addClip') ?? '',
     })));
+    const captureInInputs = useSetting((s) => s.values.get('player.aiChatInInputs') === 'true');
     // 模式开关的写入统一走 PlayerActions，此处只订阅展示用的值
     const singleRepeat = usePlayer((s) => s.singleRepeat);
     const autoPause = usePlayer((s) => s.autoPause);
@@ -181,6 +183,13 @@ export default function PlayerShortCut() {
     useHotkeys(process(shortcuts.playPause), playerActions.togglePlay.bind(playerActions), { enabled: playbackKeysEnabled });
     useHotkeys(process(shortcuts.repeatSingleSentence), toggleSingleRepeat, { enabled: playbackKeysEnabled }, [toggleSingleRepeat]);
     useHotkeys(process(shortcuts.autoPause), toggleAutoPause, { enabled: playbackKeysEnabled }, [toggleAutoPause]);
+    useHotkeys(process(shortcuts.passThroughNextSentence), (e) => {
+        if (e.repeat) return;
+        const result = playerActions.toggleLoopPassThrough();
+        if (result === 'armed' && scrollState === 'USER_BROWSING') {
+            onUserFinishScrolling();
+        }
+    }, { enabled: playbackKeysEnabled }, [onUserFinishScrolling, scrollState]);
     useHotkeys(process(shortcuts.toggleEnglishDisplay), changeShowEn, { enabled: playbackKeysEnabled });
     useHotkeys(process(shortcuts.toggleChineseDisplay), changeShowCn, { enabled: playbackKeysEnabled });
     useHotkeys(process(shortcuts.toggleBilingualDisplay), changeShowEnCn, { enabled: playbackKeysEnabled });
@@ -200,13 +209,27 @@ export default function PlayerShortCut() {
         void playerActions.clearAdjust();
     }, { enabled: playbackKeysEnabled });
     useHotkeys(process(shortcuts.toggleWordLevelDisplay), changeShowWordLevel, { enabled: playbackKeysEnabled });
-    useHotkeys(process(shortcuts.nextPlaybackRate), playerActions.cyclePlaybackRate.bind(playerActions), { enabled: playbackKeysEnabled });
-    useHotkeys(process(shortcuts.aiChat), () => {
+    useHotkeys(process(shortcuts.nextPlaybackRate), () => {
+        playerActions.cycleTrainingPreset();
+    }, { enabled: playbackKeysEnabled });
+    useHotkeys(process(shortcuts.aiChat), (event) => {
+        if (event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        // 自定义组合键可能同时触发表单提交或聊天发送，只在编辑区阻止后续处理。
+        if (event.target instanceof HTMLElement &&
+            (event.target.matches('input, textarea') || event.target.isContentEditable)) {
+            event.stopPropagation();
+        }
+        if (event.repeat) return;
         // 同一个快捷键开关学习页：进入时学习页会自行暂停播放，返回时不动播放状态
         useChatPanel.getState().toggleLearning().catch((error) => {
             toast.error(error instanceof Error ? error.message : String(error));
         });
-    }, []);
+    }, {
+        enableOnFormTags: captureInInputs && ['input', 'textarea'],
+        enableOnContentEditable: captureInInputs,
+        eventListenerOptions: { capture: captureInInputs },
+    });
     useHotkeys('escape', () => {
         useChatPanel.getState().hideLearning();
     }, { enabled: learningVisible, enableOnFormTags: true });

@@ -1,3 +1,5 @@
+import type { EnglishTextAnalyzer } from '@/backend/services/gateways/language/EnglishTextAnalyzer';
+import { WinkEnglishTextAnalyzer } from '@/backend/infrastructure/language/WinkEnglishTextAnalyzer';
 import { Container } from 'inversify';
 import { LocalAiController } from '@/backend/controllers/LocalAiController';
 import { LocalAiRuntime } from '@/backend/infrastructure/ai/LocalAiRuntime';
@@ -70,17 +72,16 @@ import type ModelRoutingService from '@/backend/services/ModelRoutingService';
 import { ModelRoutingServiceImpl } from '@/backend/services/ModelRoutingService';
 import type PlaybackRepairService from '@/backend/services/PlaybackRepairService';
 import { PlaybackRepairServiceImpl } from '@/backend/services/PlaybackRepairService';
+import type RepairCacheService from '@/backend/services/RepairCacheService';
+import { RepairCacheServiceImpl } from '@/backend/services/RepairCacheService';
 import type PlaybackCapabilityService from '@/backend/services/PlaybackCapabilityService';
 import { PlaybackCapabilityServiceImpl } from '@/backend/services/PlaybackCapabilityService';
 import type MediaService from '@/backend/services/MediaService';
 import { MediaServiceImpl } from '@/backend/services/MediaService';
-import type ClientProviderService from '@/backend/services/ClientProviderService';
-import TencentProvider from '@/backend/infrastructure/translate/providers/TencentProvider';
 import type TranslateService from '@/backend/services/TranslateService';
 import { TranslateServiceImpl } from '@/backend/services/TranslateService';
 import type SubtitleTranslationService from '@/backend/services/subtitle-translation/SubtitleTranslationService';
 import { SubtitleTranslationServiceImpl } from '@/backend/services/subtitle-translation/SubtitleTranslationService';
-import type { TencentTranslateClient } from '@/backend/services/gateways/translate/TencentTranslateClient';
 import type OpenAiSubtitleBatchTranslator from '@/backend/services/gateways/translate/OpenAiSubtitleBatchTranslator';
 import type LocalSubtitleBatchTranslator from '@/backend/services/gateways/translate/LocalSubtitleBatchTranslator';
 import OpenAiSubtitleBatchTranslatorImpl from '@/backend/infrastructure/translate/OpenAiSubtitleBatchTranslatorImpl';
@@ -93,18 +94,12 @@ import type MobileAccessService from '@/backend/services/MobileAccessService';
 import { MobileAccessServiceImpl } from '@/backend/services/MobileAccessService';
 import WatchHistoryController from '@/backend/controllers/WatchHistoryController';
 import SettingsController from '@/backend/controllers/SettingsController';
-import { ParakeetModelController } from '@/backend/controllers/ParakeetModelController';
 import WhisperCppModelController from '@/backend/controllers/WhisperCppModelController';
-import type ParakeetModelService from '@/backend/services/ParakeetModelService';
-import { ParakeetModelServiceImpl } from '@/backend/services/ParakeetModelService';
 import type WhisperCppModelService from '@/backend/services/WhisperCppModelService';
 import { WhisperCppModelServiceImpl } from '@/backend/services/WhisperCppModelService';
-import type TranscriptionEngineSelector from '@/backend/services/TranscriptionEngineSelector';
-import { TranscriptionEngineSelectorImpl } from '@/backend/services/TranscriptionEngineSelector';
-import { LocalTranscriptionServiceImpl, type TranscriptionService } from '@/backend/services/TranscriptionService';
-import { SherpaOnnxCli } from '@/backend/infrastructure/media/sherpa/SherpaOnnxCli';
-import SherpaOnnxGatewayImpl from '@/backend/infrastructure/media/sherpa/SherpaOnnxGatewayImpl';
+import { LocalTranscriptionServiceImpl, type TranscriptionService } from '@/backend/services/transcription/TranscriptionService';
 import { WhisperCppCli } from '@/backend/infrastructure/media/whispercpp/WhisperCppCli';
+import type SpeechRecognitionGateway from '@/backend/services/gateways/media/SpeechRecognitionGateway';
 import WhisperCppGatewayImpl from '@/backend/infrastructure/media/whispercpp/WhisperCppGatewayImpl';
 import { SherpaOnnxTtsCli } from '@/backend/infrastructure/media/sherpa/SherpaOnnxTtsCli';
 import type SherpaTtsModelService from '@/backend/services/SherpaTtsModelService';
@@ -161,14 +156,12 @@ import db from '@/backend/infrastructure/db';
 import type { Db } from '@/backend/infrastructure/db/createDb';
 import type BuiltinDictionaryStore from '@/backend/services/gateways/translate/BuiltinDictionaryStore';
 import { BuiltinDictionaryStoreImpl } from '@/backend/infrastructure/translate/BuiltinDictionaryStoreImpl';
-import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
 
 
 const container = new Container();
 // 数据库单例：仓储层统一从这里注入，测试可用内存库替换。
 container.bind<Db>(TYPES.Database).toConstantValue(db);
 // Clients
-container.bind<ClientProviderService<TencentTranslateClient>>(TYPES.TencentClientProvider).to(TencentProvider).inSingletonScope();
 container.bind<SettingsStore>(TYPES.SettingsStore).to(SettingsStoreImpl).inSingletonScope();
 container.bind<ModelRoutingService>(TYPES.ModelRoutingService).to(ModelRoutingServiceImpl).inSingletonScope();
 container.bind<AiProviderService>(TYPES.AiProviderService).to(AiProviderServiceImpl).inSingletonScope();
@@ -178,10 +171,8 @@ container.bind<OpenAiSubtitleBatchTranslator>(TYPES.OpenAiSubtitleBatchTranslato
 container.bind<LocalSubtitleBatchTranslator>(TYPES.LocalSubtitleBatchTranslator)
     .to(LocalSubtitleBatchTranslatorImpl)
     .inSingletonScope();
-// 预置词典：随应用打包的只读 SQLite，不依赖任何密钥配置。
+// 预置词典：启动时按资源版本同步到本机数据库，不依赖任何密钥配置。
 container.bind<BuiltinDictionaryStore>(TYPES.BuiltinDictionaryStore).to(BuiltinDictionaryStoreImpl).inSingletonScope();
-container.bind<string>(TYPES.BuiltinDictionaryPath)
-    .toConstantValue(getRuntimeResourcePath('resources', 'dictionary.sqlite'));
 container.bind<LocalMtSubtitleBatchTranslator>(TYPES.LocalMtSubtitleBatchTranslator)
     .to(LocalMtSubtitleBatchTranslatorImpl)
     .inSingletonScope();
@@ -199,7 +190,6 @@ container.bind<Controller>(TYPES.Controller).to(SystemController).inSingletonSco
 container.bind<Controller>(TYPES.Controller).to(SubtitleController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(WatchHistoryController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(SettingsController).inSingletonScope();
-container.bind<Controller>(TYPES.Controller).to(ParakeetModelController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(WhisperCppModelController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(LocalAiController).inSingletonScope();
 container.bind<LocalAiService>(TYPES.LocalAiService).to(LocalAiRuntime).inSingletonScope();
@@ -224,12 +214,8 @@ container.bind<RendererEvents>(TYPES.RendererEvents).to(RendererEventsImpl).inSi
 container.bind<MainWindowRegistry>(TYPES.MainWindowRegistry).to(MainWindowRegistryImpl).inSingletonScope();
 container.bind<WindowPort>(TYPES.WindowPort).to(WindowPortImpl).inSingletonScope();
 container.bind<AiFuncService>(TYPES.AiFuncService).to(AiFuncServiceImpl).inSingletonScope();
-container.bind<ParakeetModelService>(TYPES.ParakeetModelService).to(ParakeetModelServiceImpl).inSingletonScope();
-container.bind<SherpaOnnxCli>(TYPES.SherpaOnnxCli).to(SherpaOnnxCli).inSingletonScope();
 container.bind<WhisperCppCli>(TYPES.WhisperCppCli).to(WhisperCppCli).inSingletonScope();
-container.bind<SherpaOnnxGatewayImpl>(TYPES.SherpaOnnxGateway).to(SherpaOnnxGatewayImpl).inSingletonScope();
-container.bind<WhisperCppGatewayImpl>(TYPES.WhisperCppGateway).to(WhisperCppGatewayImpl).inSingletonScope();
-container.bind<TranscriptionEngineSelector>(TYPES.TranscriptionEngineSelector).to(TranscriptionEngineSelectorImpl).inSingletonScope();
+container.bind<SpeechRecognitionGateway>(TYPES.SpeechRecognitionGateway).to(WhisperCppGatewayImpl).inSingletonScope();
 container.bind<WhisperCppModelService>(TYPES.WhisperCppModelService).to(WhisperCppModelServiceImpl).inSingletonScope();
 container.bind<SherpaOnnxTtsCli>(TYPES.SherpaOnnxTtsCli).to(SherpaOnnxTtsCli).inSingletonScope();
 container.bind<SherpaTtsModelService>(TYPES.SherpaTtsModelService).to(SherpaTtsModelServiceImpl).inSingletonScope();
@@ -255,6 +241,7 @@ container.bind<DubbingService>(TYPES.DubbingService).to(DubbingServiceImpl).inSi
 container.bind<VideoLearningService>(TYPES.VideoLearningService).to(VideoLearningServiceImpl).inSingletonScope();
 container.bind<TagService>(TYPES.TagService).to(TagServiceImpl).inSingletonScope();
 container.bind<SrtTimeAdjustService>(TYPES.SrtTimeAdjustService).to(SrtTimeAdjustServiceImpl).inSingletonScope();
+container.bind<EnglishTextAnalyzer>(TYPES.EnglishTextAnalyzer).to(WinkEnglishTextAnalyzer).inSingletonScope();
 container.bind<SubtitleService>(TYPES.SubtitleService).to(SubtitleServiceImpl).inSingletonScope();
 container.bind<SubtitleVocabularyAnalysisService>(TYPES.SubtitleVocabularyAnalysisService)
     .to(SubtitleVocabularyAnalysisServiceImpl)
@@ -271,6 +258,7 @@ container.bind<FfmpegService>(TYPES.FfmpegService).to(FfmpegServiceImpl).inSingl
 container.bind<DpTaskService>(TYPES.DpTaskService).to(DpTaskServiceImpl).inSingletonScope();
 container.bind<ChatService>(TYPES.ChatService).to(ChatServiceImpl).inSingletonScope();
 container.bind<PlaybackRepairService>(TYPES.PlaybackRepairService).to(PlaybackRepairServiceImpl).inSingletonScope();
+container.bind<RepairCacheService>(TYPES.RepairCacheService).to(RepairCacheServiceImpl).inSingletonScope();
 container.bind<PlaybackCapabilityService>(TYPES.PlaybackCapabilityService).to(PlaybackCapabilityServiceImpl).inSingletonScope();
 container.bind<MediaService>(TYPES.MediaService).to(MediaServiceImpl).inSingletonScope();
 container.bind<TranslateService>(TYPES.TranslateService).to(TranslateServiceImpl).inSingletonScope();

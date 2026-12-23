@@ -5,8 +5,6 @@ import TYPES from '@/backend/ioc/types';
 import { generateText } from 'ai';
 import type AiProviderService from '@/backend/services/AiProviderService';
 import StrUtil from '@/common/utils/str-util';
-import type ClientProviderService from '@/backend/services/ClientProviderService';
-import type { TencentTranslateClient } from '@/backend/services/gateways/translate/TencentTranslateClient';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 import type RendererEvents from '@/backend/services/gateways/renderer/RendererEvents';
 import type { SettingsStore } from '@/backend/services/gateways/SettingsStore';
@@ -23,6 +21,11 @@ import {
 import type { EngineSelectionSettingVO } from '@/common/types/vo/engine-selection-setting-vo';
 import type { ShortcutSettingDetailVO, ShortcutSettingSaveVO } from '@/common/types/vo/shortcut-setting-vo';
 import type { ProxySettingDetailVO, ProxySettingSaveVO } from '@/common/contracts/proxy-setting-vo';
+import {
+    type PlaybackModeConfigSnapshot,
+    parsePlaybackModeConfig,
+    serializePlaybackModeConfig,
+} from '@/common/contracts/playback-mode';
 import type { AppearanceSettingVO } from '@/common/contracts/appearance-setting-vo';
 import type { StorageSettingVO } from '@/common/contracts/storage-setting-vo';
 import { getSubtitleDefaultStyle } from '@/common/constants/openaiSubtitlePrompts';
@@ -30,15 +33,17 @@ import { AI_API_FORMATS } from '@/common/utils/cloud-ai-api-format';
 import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 import type LocalAiService from '@/backend/services/LocalAiService';
 import {
+    TRANSCRIPTION_SEGMENTATION_MODES,
+    type TranscriptionSegmentationMode,
+} from '@/common/contracts/transcript/transcript-task';
+import {
     isRuntimeSettingKey,
     runtimeSettingKeys,
     type RuntimeSettingSaveRequest,
     type RuntimeSettingsSnapshot,
 } from '@/common/contracts/runtime-settings';
-import { TRANSCRIPTION_ENGINES, type TranscriptionEngine } from '@/common/contracts/transcription-engine';
+import { SUBTITLE_TRANSLATION_ENGINES, type TranslationProvider } from '@/common/types/TranslationResult';
 
-/** 字幕翻译引擎的合法取值；设置校验与运行时查询共用，避免各处字面量漂移。 */
-const SUBTITLE_TRANSLATION_ENGINES = ['openai', 'local', 'local-mt', 'tencent', 'none'] as const;
 /** 词典引擎的合法取值。 */
 const DICTIONARY_ENGINES = ['openai', 'local', 'none'] as const;
 
@@ -59,7 +64,7 @@ type FeatureEngine =
  * 判断某个功能的引擎是否由云端承担。
  *
  * 说明：'invalid' 是存储值非法的占位，此时无从判断，返回 null 让调用方保留用户原值；
- * 只有 openai 会落到云端模型槽位，本地、腾讯与关闭都不需要槽位。
+ * 只有 openai 会落到云端模型槽位，本地与关闭都不需要槽位。
  *
  * @param engine 设置里记着的引擎值。
  * @returns 是否走云端；`null` 表示存储值非法。
@@ -78,7 +83,6 @@ export default interface SettingService {
     saveServiceCredentials(settings: ServiceCredentialSettingSaveVO): Promise<void>;
     getEngineSelectionDetail(): Promise<EngineSelectionSettingVO>;
     saveEngineSelection(settings: EngineSelectionSettingVO): Promise<void>;
-    saveTranscriptionEngine(engine: TranscriptionEngine): Promise<void>;
     getShortcutSettingsDetail(): Promise<ShortcutSettingDetailVO>;
     saveShortcutSettings(settings: ShortcutSettingSaveVO): Promise<void>;
     getAppearanceSettingDetail(): Promise<AppearanceSettingVO>;
@@ -86,14 +90,21 @@ export default interface SettingService {
     getStorageSettingDetail(): Promise<StorageSettingVO>;
     saveStorageSettings(settings: StorageSettingVO): Promise<void>;
     getProxySettingDetail(): Promise<ProxySettingDetailVO>;
+    getPlaybackModeConfig(): PlaybackModeConfigSnapshot;
+    savePlaybackModeConfig(config: PlaybackModeConfigSnapshot): Promise<void>;
     saveProxySettings(settings: ProxySettingSaveVO): Promise<void>;
     getCurrentSentenceLearningProvider(): Promise<'openai' | null>;
-    getCurrentTranslationProvider(): Promise<'openai' | 'local' | 'local-mt' | 'tencent' | null>;
+    getCurrentTranslationProvider(): Promise<TranslationProvider | null>;
     getOpenAiSubtitleTranslationMode(): Promise<'zh' | 'simple_en' | 'custom'>;
     getOpenAiSubtitleCustomStyle(): Promise<string>;
     getCurrentDictionaryProvider(): Promise<'openai' | 'local' | null>;
+    /**
+     * 读取本地语音识别的字幕生成分句长度风格。
+     *
+     * @returns 合法的分句长度风格；存储值非法时立即抛错。
+     */
+    getTranscriptionSegmentationMode(): Promise<TranscriptionSegmentationMode>;
     testOpenAi(modelId: string): Promise<{ success: boolean, message: string }>;
-    testTencent(): Promise<{ success: boolean, message: string }>;
 }
 
 
@@ -104,7 +115,6 @@ export default interface SettingService {
 export class SettingServiceImpl implements SettingService {
     @inject(TYPES.RendererEvents) private rendererEvents!: RendererEvents;
     @inject(TYPES.AiProviderService) private aiProviderService!: AiProviderService;
-    @inject(TYPES.TencentClientProvider) private tencentProvider!: ClientProviderService<TencentTranslateClient>;
     @inject(TYPES.SettingsStore) private settingsStore!: SettingsStore;
     @inject(TYPES.StorageDirectoryProvider) private storageDirectoryProvider!: StorageDirectoryProvider;
     @inject(TYPES.LocalAiService) private localAi!: LocalAiService;
@@ -257,7 +267,10 @@ export class SettingServiceImpl implements SettingService {
             'appearance.fontSize',
         );
         this.warnInvalidEnum(values['i18n.language'], ['system', 'zh-CN', 'en-US'] as const, 'i18n.language');
+        this.warnInvalidEnum(values['player.dictionaryContext'], ['true', 'false'] as const, 'player.dictionaryContext');
+        this.warnInvalidEnum(values['player.aiChatInInputs'], ['true', 'false'] as const, 'player.aiChatInInputs');
         this.warnInvalidEnum(values['player.autoPlayNext'], ['true', 'false'] as const, 'player.autoPlayNext');
+        this.warnInvalidEnum(values['player.autoClipOnWatch'], ['true', 'false'] as const, 'player.autoClipOnWatch');
         this.warnInvalidEnum(
             values['providers.subtitleTranslation'],
             SUBTITLE_TRANSLATION_ENGINES,
@@ -268,6 +281,11 @@ export class SettingServiceImpl implements SettingService {
             values['features.openai.subtitleTranslationMode'],
             ['zh', 'simple_en', 'custom'] as const,
             'features.openai.subtitleTranslationMode',
+        );
+        this.warnInvalidEnum(
+            values['transcription.segmentationMode'],
+            TRANSCRIPTION_SEGMENTATION_MODES,
+            'transcription.segmentationMode',
         );
         if (!this.isValidPlaybackRateStack(values['userSelect.playbackRateStack'])) {
             this.logger.warn(
@@ -288,8 +306,14 @@ export class SettingServiceImpl implements SettingService {
             case 'appearance.theme':
                 value = this.requireEnumValue(value, ['dark', 'light'] as const, request.key);
                 break;
+            case 'player.dictionaryContext':
+            case 'player.aiChatInInputs':
             case 'player.autoPlayNext':
+            case 'player.autoClipOnWatch':
                 value = this.requireBooleanString(value, request.key) ? 'true' : 'false';
+                break;
+            case 'transcription.segmentationMode':
+                value = this.requireEnumValue(value, TRANSCRIPTION_SEGMENTATION_MODES, request.key);
                 break;
             case 'userSelect.playbackRateStack':
                 if (!this.isValidPlaybackRateStack(value)) {
@@ -355,15 +379,6 @@ export class SettingServiceImpl implements SettingService {
     }
 
     /**
-     * 保存本地语音识别引擎设置，非法值立即抛错。
-     */
-    public async saveTranscriptionEngine(engine: TranscriptionEngine): Promise<void> {
-        const validated = this.requireEnumValue(engine, TRANSCRIPTION_ENGINES, 'transcription.engine');
-        this.logger.info('update transcription engine', { engine: validated });
-        await this.setValue('transcription.engine', validated);
-    }
-
-    /**
      * 查询服务凭据设置。
      *
      * 返回说明：模型列表只含标识；占用由前端按引擎选择现算（computeCloudModelUsage），
@@ -381,10 +396,6 @@ export class SettingServiceImpl implements SettingService {
                     'apiKeys.openAi.apiFormat',
                 ),
                 models: availableModels,
-            },
-            tencent: {
-                secretId: this.getValue('apiKeys.tencent.secretId'),
-                secretKey: this.getValue('apiKeys.tencent.secretKey'),
             },
         };
     }
@@ -423,11 +434,6 @@ export class SettingServiceImpl implements SettingService {
         await this.setValue('apiKeys.openAi.endpoint', settings.openai.endpoint);
         await this.setValue('apiKeys.openAi.apiFormat', apiFormat);
         await this.setValue('models.openai.available', dedupedModels.join('\n'));
-
-        await this.setValue('apiKeys.tencent.secretId', settings.tencent.secretId);
-        await this.setValue('apiKeys.tencent.secretKey', settings.tencent.secretKey);
-
-
     }
 
     /**
@@ -456,6 +462,12 @@ export class SettingServiceImpl implements SettingService {
             'features.openai.subtitleTranslationMode',
             invalidValues,
         );
+        const transcriptionSegmentationMode = this.readEnumOrInvalid(
+            this.getValue('transcription.segmentationMode'),
+            TRANSCRIPTION_SEGMENTATION_MODES,
+            'transcription.segmentationMode',
+            invalidValues,
+        );
         const subtitleCustomStyle = this.getValue('features.openai.subtitleCustomStyle');
 
         return {
@@ -476,6 +488,9 @@ export class SettingServiceImpl implements SettingService {
             providers: {
                 subtitleTranslationEngine,
                 dictionaryEngine,
+            },
+            transcription: {
+                segmentationMode: transcriptionSegmentationMode,
             },
             invalidValues,
         };
@@ -520,6 +535,13 @@ export class SettingServiceImpl implements SettingService {
                 settings.openai.subtitleTranslationMode,
                 ['zh', 'simple_en', 'custom'] as const,
                 'openai.subtitleTranslationMode',
+            );
+        const transcriptionSegmentationMode = settings.transcription.segmentationMode === 'invalid'
+            ? null
+            : this.requireEnumValue(
+                settings.transcription.segmentationMode,
+                TRANSCRIPTION_SEGMENTATION_MODES,
+                'transcription.segmentationMode',
             );
         const availableModels = this.parseOpenAiModels(this.getValue('models.openai.available'));
         const sentenceLearningSlot = this.resolveFeatureModelSlot(
@@ -568,6 +590,11 @@ export class SettingServiceImpl implements SettingService {
             await this.setValue('features.openai.subtitleTranslationMode', subtitleTranslationMode);
         }
         await this.setValue('features.openai.subtitleCustomStyle', settings.openai.subtitleCustomStyle);
+        if (transcriptionSegmentationMode === null) {
+            this.logger.warn('transcription.segmentationMode 为非法占位值，跳过保存并保留原存储值');
+        } else {
+            await this.setValue('transcription.segmentationMode', transcriptionSegmentationMode);
+        }
 
         await this.setValue('models.openai.sentenceLearning', sentenceLearningSlot);
         await this.setValue('models.openai.subtitleTranslation', subtitleTranslationSlot);
@@ -604,6 +631,7 @@ export class SettingServiceImpl implements SettingService {
             playPause: this.getValue('shortcut.playPause'),
             repeatSingleSentence: this.getValue('shortcut.repeatSingleSentence'),
             autoPause: this.getValue('shortcut.autoPause'),
+            passThroughNextSentence: this.getValue('shortcut.passThroughNextSentence'),
             toggleEnglishDisplay: this.getValue('shortcut.toggleEnglishDisplay'),
             toggleChineseDisplay: this.getValue('shortcut.toggleChineseDisplay'),
             toggleBilingualDisplay: this.getValue('shortcut.toggleBilingualDisplay'),
@@ -640,6 +668,7 @@ export class SettingServiceImpl implements SettingService {
         await this.setValue('shortcut.playPause', settings.playPause);
         await this.setValue('shortcut.repeatSingleSentence', settings.repeatSingleSentence);
         await this.setValue('shortcut.autoPause', settings.autoPause);
+        await this.setValue('shortcut.passThroughNextSentence', settings.passThroughNextSentence);
         await this.setValue('shortcut.toggleEnglishDisplay', settings.toggleEnglishDisplay);
         await this.setValue('shortcut.toggleChineseDisplay', settings.toggleChineseDisplay);
         await this.setValue('shortcut.toggleBilingualDisplay', settings.toggleBilingualDisplay);
@@ -760,16 +789,14 @@ export class SettingServiceImpl implements SettingService {
         return openaiEnabled ? 'openai' : null;
     }
 
-    public async getCurrentTranslationProvider(): Promise<'openai' | 'local' | 'local-mt' | 'tencent' | null> {
+    /** 读取已校验的字幕翻译引擎，关闭时返回空值。 */
+    public async getCurrentTranslationProvider(): Promise<TranslationProvider | null> {
         const engine = this.requireEnumValue(
             this.getValue('providers.subtitleTranslation'),
             SUBTITLE_TRANSLATION_ENGINES,
             'providers.subtitleTranslation',
         );
-        if (engine === 'local' || engine === 'openai' || engine === 'tencent' || engine === 'local-mt') {
-            return engine;
-        }
-        return null;
+        return engine === 'none' ? null : engine;
     }
 
     public async getOpenAiSubtitleTranslationMode(): Promise<'zh' | 'simple_en' | 'custom'> {
@@ -798,6 +825,15 @@ export class SettingServiceImpl implements SettingService {
             return engine;
         }
         return null;
+    }
+
+    /** {@inheritDoc SettingService.getTranscriptionSegmentationMode} */
+    public async getTranscriptionSegmentationMode(): Promise<TranscriptionSegmentationMode> {
+        return this.requireEnumValue(
+            this.getValue('transcription.segmentationMode'),
+            TRANSCRIPTION_SEGMENTATION_MODES,
+            'transcription.segmentationMode',
+        );
     }
 
     /**
@@ -843,27 +879,23 @@ export class SettingServiceImpl implements SettingService {
         }
     }
 
-    public async testTencent(): Promise<{ success: boolean, message: string }> {
-        try {
-            this.logger.info('testing tencent connection');
-            const client = this.tencentProvider.getClient();
-            if (!client) {
-                this.logger.warn('tencent client not configured');
-                return { success: false, message: '腾讯云配置不完整' };
-            }
+    /**
+     * 读取持久化在后端配置文件中的播放模式预设。
+     *
+     * @returns 播放模式配置快照。
+     */
+    public getPlaybackModeConfig(): PlaybackModeConfigSnapshot {
+        return parsePlaybackModeConfig(this.getValue('player.playbackModePresets'));
+    }
 
-            const result = await client.batchTrans(['Hello']);
-            if (result && !result.isEmpty()) {
-                this.logger.info('tencent test successful');
-                return { success: true, message: '腾讯云配置测试成功' };
-            }
-            this.logger.warn('tencent returned empty response');
-            return { success: false, message: '腾讯云返回了空响应' };
-        } catch (error: unknown) {
-            const message = error instanceof Error ? error.message : String(error);
-            this.logger.error('tencent test failed', { error: message });
-            return { success: false, message: `腾讯云测试失败: ${message}` };
-        }
+    /**
+     * 将播放模式预设写入后端配置文件，供桌面端与手机端共用。
+     *
+     * @param config 待保存的播放模式快照。
+     */
+    public async savePlaybackModeConfig(config: PlaybackModeConfigSnapshot): Promise<void> {
+        const serialized = serializePlaybackModeConfig(config);
+        await this.setValue('player.playbackModePresets', serialized);
     }
 
 }

@@ -1,4 +1,6 @@
+import type { DictionaryRequest } from '@/common/types/DictionaryResult';
 import { backendClient } from '@/fronted/infrastructure/electron/backendClient';
+import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
 import { requestVideoThumbnail } from '@/fronted/lib/video-thumbnail';
 import type { SubtitleTimestampAdjustmentInput } from '@/common/contracts/subtitle-timestamp-adjustment';
 
@@ -179,6 +181,18 @@ export const playerApi = {
         backendClient.call('subtitle/text/parse-structs', texts),
 
     /**
+     * 读取后端 JSON 配置文件中的共享播放模式预设。
+     */
+    getPlaybackModeConfig: () =>
+        backendClient.call('settings/playback-modes/detail'),
+
+    /**
+     * 将播放模式预设写入后端 JSON 配置文件，供桌面端与手机端共用。
+     */
+    savePlaybackModeConfig: (config: PlaybackModeConfigSnapshot) =>
+        backendClient.call('settings/playback-modes/save', config),
+
+    /**
      * 更新播放进度。
      *
      * @param params 播放进度参数。
@@ -219,7 +233,7 @@ export const playerApi = {
      * @param params 单词翻译请求参数。
      * @returns 单词翻译结果。
      */
-    translateWord: (params: { word: string; forceRefresh?: boolean; requestId?: string }) =>
+    translateWord: (params: DictionaryRequest) =>
         backendClient.call('ai-trans/word', params),
 
 };

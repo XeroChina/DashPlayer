@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import i18n from '@/fronted/i18n';
 import { subscribeWithSelector } from 'zustand/middleware';
 import hash from 'object-hash';
-import type { RendererTranslationItem, TranslationMode } from '@/common/types/TranslationResult';
+import type { RendererTranslationItem, TranslationMode, TranslationProvider } from '@/common/types/TranslationResult';
 import { playerApi } from '@/fronted/features/player/playerApi';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { showNotification } from '@/fronted/components/shared/toasts/notification';
@@ -13,7 +13,7 @@ import { rendererSessionId } from '@/fronted/infrastructure/electron/rendererSes
  */
 export interface TranslationState {
     /** 当前启用的翻译引擎。 */
-    engine: 'tencent' | 'openai' | 'local' | 'local-mt' | 'none';
+    engine: TranslationProvider | 'none';
     /** OpenAI 字幕模式。 */
     openAiMode: TranslationMode;
     /** 当前激活字幕文件哈希。 */
@@ -36,7 +36,7 @@ export interface TranslationActions {
      * @param mode 启动快照中的 OpenAI 字幕模式。
      */
     initializeRuntimeSettings: (
-        engine: 'tencent' | 'openai' | 'local' | 'local-mt' | 'none',
+        engine: TranslationProvider | 'none',
         mode: TranslationMode
     ) => void;
 
@@ -68,7 +68,7 @@ export interface TranslationActions {
      *
      * @param engine 新翻译引擎。
      */
-    setEngine: (engine: 'tencent' | 'openai' | 'local' | 'local-mt' | 'none') => void;
+    setEngine: (engine: TranslationProvider | 'none') => void;
 
     /**
      * 设置 OpenAI 字幕模式。
@@ -95,6 +95,17 @@ const DEMAND_DEBOUNCE_MS = 150;
 let demandDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 /** 防抖期间暂存的目标需求；定时器触发时仅发送最后一份，中间态不产生 demandId。 */
 let pendingDemand: { fileHash: string; currentIndex: number } | null = null;
+
+/**
+ * 取消尚未发出的防抖翻译需求，防止离开页面或切换配置后定时器再次触发后端调度。
+ */
+const clearPendingDemand = (): void => {
+    if (demandDebounceTimer) {
+        clearTimeout(demandDebounceTimer);
+        demandDebounceTimer = null;
+    }
+    pendingDemand = null;
+};
 
 /**
  * 通知后端释放指定字幕文件的翻译会话。
@@ -218,6 +229,7 @@ const useTranslation = create(
         },
 
         clearTranslations: () => {
+            clearPendingDemand();
             const activeFileHash = get().activeFileHash;
             releaseSession(activeFileHash);
             set({
@@ -231,6 +243,7 @@ const useTranslation = create(
             if (state.engine === engine) {
                 return;
             }
+            clearPendingDemand();
             releaseSession(state.activeFileHash);
             set({
                 ...state,
@@ -245,6 +258,7 @@ const useTranslation = create(
                 return;
             }
             if ((state.engine === 'openai' || state.engine === 'local')) {
+                clearPendingDemand();
                 releaseSession(state.activeFileHash);
             }
             set({
@@ -261,6 +275,7 @@ const useTranslation = create(
             if (state.activeFileHash === fileHash) {
                 return;
             }
+            clearPendingDemand();
             releaseSession(state.activeFileHash);
             set({
                 ...state,

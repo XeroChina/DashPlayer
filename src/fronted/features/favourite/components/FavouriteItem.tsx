@@ -1,74 +1,60 @@
 import useFavouriteClip from '@/fronted/features/favourite/favouriteStore';
 import { usePlayer } from '@/fronted/features/player/playerStore';
-import React, { useEffect } from 'react';
+import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/fronted/lib/utils';
 import UrlUtil from '@/common/utils/UrlUtil';
 import { Button } from '@/fronted/components/ui/button';
-import { Trash2, Play } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import type { ClipMeta, OssBaseMeta, ClipSrtLine } from '@/common/types/clipMeta';
-import { getRendererLogger } from '@/fronted/log/simple-logger';
 
-const logger = getRendererLogger('FavouriteItem');
-
+/**
+ * 收藏片段列表单条卡片：展示封面、上下文句子与删除操作。
+ */
 const FavouriteItem = ({ item }: { item: OssBaseMeta & ClipMeta }) => {
-  logger.debug('Rendering favourite item', { key: item.key, videoName: item.video_name });
-
-  const playInfo = useFavouriteClip((state) => state.playInfo);
+  const { t } = useTranslation('common');
+  const isSelected = useFavouriteClip((state) => state.playInfo?.video.key === item.key);
   const setPlayInfo = useFavouriteClip((state) => state.setPlayInfo);
   const deleteClip = useFavouriteClip((state) => state.deleteClip);
 
-  // 跟随播放器 currentSentence 做高亮
-  const currentSentence = usePlayer((state) => state.currentSentence);
+  // 仅当前正在播放的条目订阅句子索引变化，避免切句时整张收藏列表重渲染。
+  const currentSentenceIndex = usePlayer((state) => (
+    isSelected ? (state.currentSentence?.index ?? -1) : -1
+  ));
+  const lines: ClipSrtLine[] = item.clip_content ?? [];
 
-  const [currentLine, setCurrentLine] = React.useState<ClipSrtLine | null>(null);
-  const lines: ClipSrtLine[] = React.useMemo(() => item?.clip_content ?? [], [item]);
-
-  useEffect(() => {
-    // 仅当当前播放的视频就是本 item 时才做行高亮
-    if (playInfo?.video.key !== item.key) {
-      if (currentLine) window.setTimeout(() => setCurrentLine(null), 0);
-      return;
-    }
-    if (!currentSentence) {
-      if (currentLine) window.setTimeout(() => setCurrentLine(null), 0);
-      return;
-    }
-    const idx = currentSentence.index;
-    const line = lines[idx] ?? null;
-    if (line !== currentLine) {
-      window.setTimeout(() => setCurrentLine(line), 0);
-    }
-  }, [playInfo?.video.key, item.key, currentSentence, lines, currentLine]);
-
-  const isCurrentPlaying = playInfo?.video.key === item.key;
+  /**
+   * 从指定句子位置开始播放当前收藏片段。
+   */
+  const playAtLine = (sentenceIndex: number, start: number) => {
+    setPlayInfo({
+      video: item,
+      time: start,
+      timeUpdated: Date.now(),
+      sentenceIndex,
+    });
+  };
 
   /**
    * 从这段收藏的第一句开始播放。
-   * 鼠标点击与键盘激活（Enter / 空格）共用同一入口，保证两种操作行为一致。
    */
   const playFromBeginning = () => {
-    setPlayInfo({
-      video: item,
-      time: lines[0]?.start ?? 0,
-      timeUpdated: Date.now(),
-      sentenceIndex: 0,
-    });
+    playAtLine(0, lines[0]?.start ?? 0);
   };
+
   // 提取纯文件名，避免显示过长且杂乱的绝对路径
   const displayName = item.video_name ? item.video_name.split('/').pop()?.replace(/\.[^/.]+$/, '') || item.video_name : '';
 
   return (
     <div
-      key={item.key}
-      className={cn(
-        'group relative flex items-start gap-3.5 px-3 py-3 rounded-xl transition-colors duration-150 select-text',
-        isCurrentPlaying ? 'bg-primary/8' : 'hover:bg-muted/50'
-      )}
+      aria-current={isSelected}
+      className="group relative flex items-start gap-3.5 px-3 py-3 select-text"
     >
       {/* 缩略图区域 */}
       <div
         role="button"
         tabIndex={0}
+        aria-label={t('player:favouritePlayer.play') + ' · ' + displayName}
         onClick={playFromBeginning}
         onKeyDown={(event) => {
           // role="button" 要有键盘等价操作：Enter / 空格触发，空格要拦住页面滚动
@@ -78,7 +64,7 @@ const FavouriteItem = ({ item }: { item: OssBaseMeta & ClipMeta }) => {
           event.preventDefault();
           playFromBeginning();
         }}
-        className="relative flex flex-col w-32 sm:w-36 shrink-0 aspect-video rounded-lg overflow-hidden bg-muted cursor-pointer"
+        className="flex flex-col saved-thumbnail shrink-0 aspect-video rounded-lg overflow-hidden bg-muted cursor-pointer"
       >
         <img
           className="w-full h-full object-cover"
@@ -86,56 +72,36 @@ const FavouriteItem = ({ item }: { item: OssBaseMeta & ClipMeta }) => {
           alt=""
           loading="lazy"
         />
-        {/* 轻量播放指示标记（仅在当前播放中或鼠标悬停在封面上时轻微显现） */}
-        <div className={cn(
-          'absolute inset-0 bg-black/20 flex items-center justify-center transition-opacity',
-          isCurrentPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-        )}>
-          <div className={cn(
-            'w-6 h-6 rounded-full bg-background/90 text-foreground flex items-center justify-center shadow-xs',
-            isCurrentPlaying && 'bg-primary text-primary-foreground'
-          )}>
-            <Play className="w-3 h-3 ml-0.5 fill-current" />
-          </div>
-        </div>
       </div>
 
       {/* 文本内容与信息 */}
       <div className="min-w-0 flex-1 flex flex-col justify-between self-stretch gap-1.5">
         {/* 字幕上下文段落 */}
-        <div className="text-[13px] leading-relaxed text-foreground/80 space-x-1 cursor-pointer">
+        <div className="text-[13px] leading-relaxed cursor-pointer [overflow-wrap:anywhere]">
           {lines.map((contextLine: ClipSrtLine, index) => {
-            const isHighlight = contextLine === currentLine && isCurrentPlaying;
+            const isHighlight = isSelected && index === currentSentenceIndex;
             return (
               <span
                 key={`${item.key}-${index}`}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    setPlayInfo({
-                      video: item,
-                      time: contextLine.start,
-                      timeUpdated: Date.now(),
-                      sentenceIndex: index
-                    });
+                  if (e.key !== 'Enter' && e.key !== ' ') {
+                    return;
                   }
+                  e.preventDefault();
+                  playAtLine(index, contextLine.start);
                 }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setPlayInfo({
-                    video: item,
-                    time: contextLine.start,
-                    timeUpdated: Date.now(),
-                    sentenceIndex: index
-                  });
-                  logger.debug('Setting play info for line', { startTime: contextLine.start, sentenceIndex: index });
+                  playAtLine(index, contextLine.start);
                 }}
                 className={cn(
-                  'rounded-sm px-0.5 transition-colors duration-150 inline-block',
-                  contextLine.isClip ? 'font-medium text-foreground bg-primary/10' : 'text-muted-foreground hover:text-foreground',
-                  isHighlight && 'bg-primary text-primary-foreground'
+                  'rounded-sm transition-colors hover:underline underline-offset-4',
+                  contextLine.isClip
+                    ? 'block my-1 first:mt-0 last:mb-0 text-base font-semibold leading-snug text-foreground'
+                    : 'mr-1 text-muted-foreground hover:text-foreground',
+                  isHighlight && 'text-foreground underline decoration-foreground/35'
                 )}
               >
                 {contextLine.contentEn}
@@ -155,10 +121,11 @@ const FavouriteItem = ({ item }: { item: OssBaseMeta & ClipMeta }) => {
           <Button
             variant="ghost"
             size="icon"
-            className="h-5 w-5 text-muted-foreground/50 hover:text-destructive hover:bg-destructive/10 rounded shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
-            onClick={async (e) => {
+            aria-label={t('deleteClip')}
+            className="h-5 w-5 text-muted-foreground/50 hover:text-destructive hover:bg-destructive/10 rounded shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+            onClick={(e) => {
               e.stopPropagation();
-              deleteClip(item.key);
+              void deleteClip(item.key);
             }}
           >
             <Trash2 className="w-3 h-3" />

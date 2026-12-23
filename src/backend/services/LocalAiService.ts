@@ -11,6 +11,19 @@ export interface LocalGenerateTextOptions {
      * 翻译属近确定性任务，传入低值（如 0.3）减少元话发挥与填充凑行。
      */
     temperature?: number;
+    /**
+     * 排队取消信号；仅在信号量等待或冷启动等待期间中止，
+     * 已发出推理请求后不打断当前生成。
+     */
+    queueSignal?: AbortSignal;
+}
+
+/** 结构化生成的控制项，预览值可能缺少字段，不能直接存储。 */
+export interface LocalGenerateOptions {
+    /** 仅用户主动触发的请求优先于后台任务。 */
+    priority?: 'normal' | 'interactive';
+    signal?: AbortSignal;
+    onProgress?: (partial: unknown) => void;
 }
 
 /** 本地模型安装、生命周期和结构化推理的业务边界。 */
@@ -32,20 +45,26 @@ export default interface LocalAiService {
     /**
      * 按当前设置同步本地引擎的常驻策略。
      *
-     * 字幕翻译或词典任一引擎配置为本地模型时，后台预加载使用中模型并常驻内存
-     * （不空闲卸载）；均未使用本地模型时恢复空闲自动卸载。预加载失败只记日志，
-     * 由首次推理显式报错，不阻塞调用方。
+     * 字幕翻译或词典任一引擎配置为本地模型时，后台预加载使用中模型，并在连续
+     * 空闲 15 分钟后自动释放以降低常驻内存与能耗；均未使用本地模型时缩短为空闲
+     * 30 秒卸载。预加载失败只记日志，由首次推理显式报错，不阻塞调用方。
      */
     syncEngineResidency(): void;
+    /**
+     * 释放当前已加载的模型推理子进程，保留模型下载任务。
+     *
+     * 适用于所有应用窗口关闭但进程仍驻留（如 macOS Dock）时回收内存与 GPU 上下文。
+     */
+    unload(): Promise<void>;
     /**
      * 使用指定模型按约束生成完整 JSON；取消、截断、非法输出时抛错。
      *
      * @param prompt 完整提示词。
      * @param schema 期望输出的 JSON Schema。
      * @param modelId 目录内的模型标识，必须显式指定，不做默认回退。
-     * @param signal 外部取消信号。
+     * @param options 外部取消信号和增量预览回调。
      */
-    generate(prompt: string, schema: Record<string, unknown>, modelId: string, signal?: AbortSignal): Promise<unknown>;
+    generate(prompt: string, schema: Record<string, unknown>, modelId: string, options?: LocalGenerateOptions): Promise<unknown>;
     /**
      * 使用指定模型生成纯文本（可选 GBNF 语法约束输出形状）；取消、截断时抛错。
      *

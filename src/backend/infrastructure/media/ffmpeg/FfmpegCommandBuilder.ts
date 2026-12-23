@@ -1,4 +1,5 @@
 import TimeUtil from '@/common/utils/TimeUtil';
+import type { RepairVideoEncoder } from '@/backend/infrastructure/media/ffmpeg/HardwareEncoderProbe';
 import type {
     ConvertToWavArgs,
     CreateThumbnailArgs,
@@ -34,6 +35,11 @@ const MAX_TRANSCODE_WIDTH = 1920;
  * 滤镜图中的时间字面量格式：毫秒级精度，避免科学计数法污染滤镜表达式。
  */
 const formatSeconds = (value: number): string => value.toFixed(3);
+
+/**
+ * 配音混音导出时句边界微淡入淡出时长（秒）：消除 0ms 硬切带来的接缝破音。
+ */
+const DUBBING_FADE_SECOND = 0.025;
 
 /**
  * FFmpeg 命令构建器接口。
@@ -157,20 +163,36 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
             '-ss', TimeUtil.secondToTimeStrWithMs(args.startSecond),
             '-i', args.inputFile,
             '-t', `${duration}`,
+            // 显式只映射首条视频流与可选首条音频流，并丢弃内嵌字幕流，避免 PGS 等图形字幕流导致封装失败。
+            '-map', '0:v:0',
+            '-map', '0:a:0?',
+            '-sn',
             '-c:v', videoCodec,
-            // 强制 8bit yuv420p：源为 10bit 时 libx264/x265 会离出 High10/Main10，浏览器普遍无法播放。
+            // 强制 8bit yuv420p：源为 10bit 时 libx264/x265 会产出 High10/Main10，浏览器普遍无法播放。
             '-pix_fmt', 'yuv420p',
         ];
+
+        if (videoCodec === 'libx265') {
+            // 标记 hvc1 以兼容 Chromium/Safari/macOS 原生硬解与播放器识别。
+            result.push('-tag:v', 'hvc1');
+        }
 
         if (args.videoPreset) {
             result.push('-preset', args.videoPreset);
         }
 
         result.push('-crf', `${crf}`);
+        if (typeof args.maxFps === 'number' && args.maxFps > 0) {
+            result.push('-fpsmax', `${args.maxFps}`);
+        }
         result.push('-c:a', audioCodec);
 
         if (typeof args.audioChannels === 'number' && args.audioChannels > 0) {
             result.push('-ac', `${Math.floor(args.audioChannels)}`);
+        }
+
+        if (typeof args.audioSampleRate === 'number' && args.audioSampleRate > 0) {
+            result.push('-ar', `${Math.floor(args.audioSampleRate)}`);
         }
 
         if (args.audioBitrate) {
@@ -178,10 +200,15 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
         }
 
         if (typeof args.outputWidth === 'number' && args.outputWidth > 0) {
+            const width = Math.floor(args.outputWidth);
             // -2 保证高度取偶：libx264/x265 编码 yuv420p 要求宽高均为偶数，奇数高度会直接报错。
-            result.push('-vf', `scale=${Math.floor(args.outputWidth)}:-2`);
+            const scaleExpr = args.preventUpscale
+                ? `scale=min(${width}\\,iw):-2`
+                : `scale=${width}:-2`;
+            result.push('-vf', scaleExpr);
         }
 
+        result.push('-movflags', '+faststart');
         result.push(args.outputFile);
         return result;
     }
@@ -232,20 +259,28 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
     /**
      * 构建播放修复命令参数。
      *
-     * 输出封装格式显式声明：修复产物先写到不带媒体扩展名的临时文件（避免写在中途的
-     * 产物被播放与元数据探测选中），ffmpeg 无法再按扩展名推断格式。
-     * 音频产物用 `ipod`（即 `.m4a` 扩展名对应的封装器），实测与按扩展名推断的字节一致。
+     * 各配方的取舍与安全边界：
+     * - 视频映射一律用大写 `-map 0:V:0`，排除 MP3/MP4 内嵌封面图（attached_pic）；
+     * - `remux-copy` / `video-copy-audio-transcode` 只搬视频流，HEVC 时补写 `-tag:v hvc1` 以兼容 macOS/iOS；
+     * - `full-transcode` 强制 8bit yuv420p 与偶宽高缩放，HDR 片源前置色调映射，并支持硬编与软编参数；
+     * - `audio-transcode` 只映射目标音轨（默认或用户指定）。
      */
     public buildRepair(args: RepairArgs): string[] {
-        const { inputFile, outputFile, recipe } = args;
+        const { inputFile, outputFile, recipe, videoCodec, audioStreamIndex, videoEncoder, isHdr } = args;
+        const audioMapSpec = typeof audioStreamIndex === 'number' && Number.isInteger(audioStreamIndex) && audioStreamIndex >= 0
+            ? `0:${audioStreamIndex}`
+            : '0:a:0?';
+        const hevcTagArgs = videoCodec?.trim().toLowerCase() === 'hevc' ? ['-tag:v', 'hvc1'] : [];
+
         switch (recipe) {
             case 'remux-copy':
                 return [
                     '-y',
                     '-i', inputFile,
-                    '-map', '0:v:0',
-                    '-map', '0:a:0?',
+                    '-map', '0:V:0',
+                    '-map', audioMapSpec,
                     '-c', 'copy',
+                    ...hevcTagArgs,
                     '-movflags', '+faststart',
                     '-f', 'mp4',
                     outputFile,
@@ -254,44 +289,78 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
                 return [
                     '-y',
                     '-i', inputFile,
-                    '-map', '0:v:0',
-                    '-map', '0:a:0',
+                    '-map', '0:V:0',
+                    '-map', audioMapSpec,
                     '-c:v', 'copy',
+                    ...hevcTagArgs,
                     ...AUDIO_TRANSCODE_ARGS,
                     '-movflags', '+faststart',
                     '-f', 'mp4',
                     outputFile,
                 ];
-            case 'full-transcode':
+            case 'full-transcode': {
+                const scaleExpr = `scale=trunc(min(${MAX_TRANSCODE_WIDTH}\\,iw)/2)*2:-2`;
+                const videoFilter = isHdr
+                    ? `zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,${scaleExpr},format=yuv420p`
+                    : scaleExpr;
+                const colorArgs = isHdr
+                    ? ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']
+                    : [];
                 return [
                     '-y',
                     '-i', inputFile,
-                    '-map', '0:v:0',
-                    '-map', '0:a:0?',
-                    // veryfast + crf 23：修复场景优先让用户少等，画质仍明显优于源素材。
-                    '-c:v', 'libx264',
-                    '-preset', 'veryfast',
-                    '-crf', '23',
-                    '-vf', `scale=min(${MAX_TRANSCODE_WIDTH}\\,iw):-2`,
+                    '-map', '0:V:0',
+                    '-map', audioMapSpec,
+                    ...this.buildFullTranscodeVideoArgs(videoEncoder ?? 'libx264'),
+                    '-vf', videoFilter,
                     '-pix_fmt', 'yuv420p',
-                    '-profile:v', 'high',
+                    ...colorArgs,
                     ...AUDIO_TRANSCODE_ARGS,
                     '-movflags', '+faststart',
                     '-f', 'mp4',
                     outputFile,
                 ];
-            case 'audio-transcode':
+            }
+            case 'audio-transcode': {
+                const pureAudioMapSpec = typeof audioStreamIndex === 'number' && Number.isInteger(audioStreamIndex) && audioStreamIndex >= 0
+                    ? `0:${audioStreamIndex}`
+                    : '0:a:0';
                 return [
                     '-y',
                     '-i', inputFile,
-                    '-map', '0:a:0',
+                    '-map', pureAudioMapSpec,
                     ...AUDIO_TRANSCODE_ARGS,
                     '-movflags', '+faststart',
                     '-f', 'ipod',
                     outputFile,
                 ];
+            }
             default:
                 throw new Error(`未知的修复配方：${recipe satisfies never}`);
+        }
+    }
+
+    /**
+     * 生成整片重编码各编码器对应的视频编码参数。
+     *
+     * @param encoder 选定的视频编码器。
+     * @returns FFmpeg 视频编码参数数组。
+     */
+    private buildFullTranscodeVideoArgs(encoder: RepairVideoEncoder): string[] {
+        switch (encoder) {
+            case 'h264_videotoolbox':
+                return ['-c:v', 'h264_videotoolbox', '-q:v', '65', '-profile:v', 'high', '-allow_sw', '1'];
+            case 'h264_nvenc':
+                return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '23', '-rc', 'vbr', '-profile:v', 'high'];
+            case 'h264_qsv':
+                return ['-c:v', 'h264_qsv', '-preset', 'veryfast', '-global_quality', '23', '-profile:v', 'high'];
+            case 'h264_amf':
+                return ['-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '23', '-qp_p', '23', '-profile:v', 'high'];
+            case 'h264_mf':
+                return ['-c:v', 'h264_mf', '-rate_control', 'quality', '-quality', '75'];
+            case 'libx264':
+            default:
+                return ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-profile:v', 'high'];
         }
     }
 
@@ -366,23 +435,25 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
     /**
      * 构建配音录音处理命令参数。
      *
-     * 掐头去尾策略：前后向各跑一次 silenceremove（RMS 判定 + 0.02s 窗口），首尾各保留
-     * 至多 0.1s 缓冲。阈值 -35dB 的依据：实测用户麦克风底噪/呼吸声约 -37~-55dB（识别为
-     * 静音），语音主体 -15~-30dB（安全保留）；此前 -40dB 时底噪恰好卡在阈值附近、且
-     * 停止录音瞬间的 -37dB 尖峰会挡住尾部修剪。全部内容都低于阈值时产物为空 WAV，
-     * 由上层按时长校验显式报错。
+     * 处理链路：
+     * 1. 先经 80Hz 高通滤除空调嗡鸣、桌面共振与喷麦等低频底噪，避免低频能量干扰静音检测；
+     * 2. 前后向各跑一次 silenceremove（-38dB 温和阈值 + 0.1s 首尾缓冲），减少误伤句首轻辅音；
+     * 3. 经 EBU R128 响度归一化（-16 LUFS，真峰值上限 -1.5 dBTP），对齐原片对白音量。
+     * 全部内容低于阈值时产物为空 WAV，由上层按时长校验判定为空录音。
      */
     public buildProcessRecording(args: ProcessRecordingArgs): string[] {
-        const trimSilence = [
-            'silenceremove=start_periods=1:start_threshold=-35dB:start_silence=0.1',
+        const audioFilter = [
+            'highpass=f=80',
+            'silenceremove=start_periods=1:start_threshold=-38dB:start_silence=0.1',
             'areverse',
-            'silenceremove=start_periods=1:start_threshold=-35dB:start_silence=0.1',
+            'silenceremove=start_periods=1:start_threshold=-38dB:start_silence=0.1',
             'areverse',
+            'loudnorm=I=-16:TP=-1.5:LRA=11',
         ].join(',');
         return [
             '-y',
             '-i', args.inputFile,
-            '-af', trimSilence,
+            '-af', audioFilter,
             '-ar', '48000',
             '-ac', '1',
             '-c:a', 'pcm_s16le',
@@ -395,8 +466,8 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
      * 构建配音混音导出命令参数。
      *
      * 滤镜图分三部分：
-     * - 原声：统一 48kHz 立体声，已配音区间逐段静音（句间 BGM 不受影响）；
-     * - 录音：重采样、单声道展开立体声、超长时 atempo 变速压到句长，再补齐/截断到精确句长并按句起点 adelay；
+     * - 原声：统一 48kHz 立体声并切片为 5ms 帧（240 样本），在已配音区间首尾做 25ms 平滑淡出/淡入，避免硬切爆音；
+     * - 录音：重采样、单声道展开立体声、超长时 atempo 变速压到句长，补齐/截断到精确句长并加首尾 25ms 淡入淡出后再按句起点 adelay；
      * - 合成：amix（normalize=0 不衰减音量，duration=first 以全长原声为准），视频流直拷。
      */
     public buildDubbingMix(args: MixDubbedAudioArgs): string[] {
@@ -406,13 +477,30 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
 
         const filters: string[] = [];
 
-        const originalChain = ['aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo'];
+        const originalChain = [
+            'aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo',
+            // 按 5ms（48kHz 下 240 样本）重切片，使 volume=eval=frame 在 25ms 过渡窗内平稳步进
+            'asetnsamples=n=240:p=0',
+        ];
         for (const segment of args.segments) {
             this.assertRange(segment.startSecond, segment.endSecond, '配音片段');
             this.assertNonNegative(segment.takeDurationSecond, '配音录音时长');
-            originalChain.push(
-                `volume=0.0:enable='between(t,${formatSeconds(segment.startSecond)},${formatSeconds(segment.endSecond)})'`,
-            );
+            const segmentDurationNum = segment.endSecond - segment.startSecond;
+            const fadeSec = Math.min(DUBBING_FADE_SECOND, segmentDurationNum / 4);
+            const startStr = formatSeconds(segment.startSecond);
+            const endStr = formatSeconds(segment.endSecond);
+            if (fadeSec >= 0.001) {
+                const fadeStr = formatSeconds(fadeSec);
+                const fadeEndIn = formatSeconds(segment.startSecond + fadeSec);
+                const fadeStartOut = formatSeconds(segment.endSecond - fadeSec);
+                originalChain.push(
+                    `volume='if(between(t,${startStr},${endStr}),max(0,max((${fadeEndIn}-t)/${fadeStr},(t-${fadeStartOut})/${fadeStr})),1)':eval=frame`,
+                );
+            } else {
+                originalChain.push(
+                    `volume=0.0:enable='between(t,${startStr},${endStr})'`,
+                );
+            }
         }
         filters.push(`[0:a]${originalChain.join(',')}[base]`);
 
@@ -422,8 +510,15 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
                 'pan=stereo|c0=c0|c1=c0',
                 ...this.buildTakeTempoFilters(segment),
             ];
-            const segmentDuration = formatSeconds(segment.endSecond - segment.startSecond);
+            const segmentDurationNum = segment.endSecond - segment.startSecond;
+            const segmentDuration = formatSeconds(segmentDurationNum);
             chain.push(`apad=whole_dur=${segmentDuration}`, `atrim=start=0:end=${segmentDuration}`, 'asetpts=PTS-STARTPTS');
+            const fadeSec = Math.min(DUBBING_FADE_SECOND, segmentDurationNum / 4);
+            if (fadeSec >= 0.001) {
+                const fadeStr = formatSeconds(fadeSec);
+                const fadeOutStart = formatSeconds(segmentDurationNum - fadeSec);
+                chain.push(`afade=t=in:st=0:d=${fadeStr}`, `afade=t=out:st=${fadeOutStart}:d=${fadeStr}`);
+            }
             const delayMs = Math.round(segment.startSecond * 1000);
             chain.push(`adelay=${delayMs}|${delayMs}`);
             filters.push(`[${position + 1}:a]${chain.join(',')}[take${position}]`);

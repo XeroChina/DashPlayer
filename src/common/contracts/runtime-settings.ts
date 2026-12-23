@@ -10,6 +10,7 @@ export const runtimeSettingKeys = [
     'shortcut.playPause',
     'shortcut.repeatSingleSentence',
     'shortcut.autoPause',
+    'shortcut.passThroughNextSentence',
     'shortcut.toggleEnglishDisplay',
     'shortcut.toggleChineseDisplay',
     'shortcut.toggleWordLevelDisplay',
@@ -22,6 +23,8 @@ export const runtimeSettingKeys = [
     'shortcut.clearAdjust',
     'shortcut.nextPlaybackRate',
     'shortcut.aiChat',
+    'player.dictionaryContext',
+    'player.aiChatInInputs',
     'shortcut.addClip',
     'shortcut.dubbingRecord',
     'shortcut.openControlPanel',
@@ -33,6 +36,9 @@ export const runtimeSettingKeys = [
     'appearance.fontSize',
     'i18n.language',
     'player.autoPlayNext',
+    'player.autoClipOnWatch',
+    'player.playbackModePresets',
+    'transcription.segmentationMode',
 ] as const satisfies readonly SettingKey[];
 
 /**
@@ -45,7 +51,11 @@ export type RuntimeSettingKey = typeof runtimeSettingKeys[number];
  */
 export type RuntimeWritableSettingKey =
     | 'appearance.theme'
+    | 'player.dictionaryContext'
+    | 'player.aiChatInInputs'
     | 'player.autoPlayNext'
+    | 'player.autoClipOnWatch'
+    | 'transcription.segmentationMode'
     | 'userSelect.playbackRateStack';
 
 /**

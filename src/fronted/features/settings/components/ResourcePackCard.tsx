@@ -13,9 +13,9 @@ import {
     Trash2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { InstallationBadge } from './InstallationBadge';
 import { Button } from '@/fronted/components/ui/button';
 import { Progress } from '@/fronted/components/ui/progress';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/fronted/components/ui/select';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -31,7 +31,6 @@ import { ManualDownloadGuide } from '@/fronted/components/shared/ManualDownloadG
 import { settingsApi } from '@/fronted/features/settings/settingsApi';
 import type { LocalMtStatus } from '@/common/contracts/local-mt';
 import type { ModelDownloadPhase } from '@/common/contracts/model-download-phase';
-import type { TranscriptionEngine } from '@/common/contracts/transcription-engine';
 import type { ModelInstallationStatusVO } from '@/common/types/vo/model-installation-vo';
 
 /** 资源包内的资源标识。 */
@@ -79,11 +78,10 @@ interface PackItem {
  * 本地基础资源包卡片：发音、字幕识别、轻量翻译三合一。
  *
  * 默认只显示"就绪状态 + 一个下载按钮"，下载时是一条整体进度（按项数均分），
- * 识别方式、手动下载教程等技术细节收在「查看详情」里。
+ * 手动下载教程等技术细节收在「查看详情」里。
  */
 export interface ResourcePackCardProps {
-    /** 当前字幕识别方式。 */
-    transcriptionEngine: TranscriptionEngine;
+    capabilities: React.ReactNode;
     /** 发音模型状态。 */
     ttsStatus: ModelInstallationStatusVO | null;
     /** 字幕识别模型状态。 */
@@ -92,17 +90,15 @@ export interface ResourcePackCardProps {
     localMtStatus: LocalMtStatus | null;
     /** 下载/删除结束后刷新外层聚合状态。 */
     onRefresh: () => void;
-    /** 切换字幕识别方式。 */
-    onChangeEngine: (engine: TranscriptionEngine) => void;
 }
 
+/** 展示基础资源包的整体状态，展开后可分别管理每项资源。 */
 export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
-    transcriptionEngine,
+    capabilities,
     ttsStatus,
     transcriptionStatus,
     localMtStatus,
     onRefresh,
-    onChangeEngine,
 }) => {
     const { t } = useTranslation('settings');
 
@@ -179,12 +175,10 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
 
         window.addEventListener('sherpa-tts-model-download-progress', handleArchiveProgress);
         window.addEventListener('whisper-cpp-model-download-progress', handleArchiveProgress);
-        window.addEventListener('parakeet-model-download-progress', handleArchiveProgress);
         window.addEventListener('local-mt-download-progress', handleLocalMtProgress);
         return () => {
             window.removeEventListener('sherpa-tts-model-download-progress', handleArchiveProgress);
             window.removeEventListener('whisper-cpp-model-download-progress', handleArchiveProgress);
-            window.removeEventListener('parakeet-model-download-progress', handleArchiveProgress);
             window.removeEventListener('local-mt-download-progress', handleLocalMtProgress);
         };
     }, [onRefresh, trackProgress]);
@@ -237,32 +231,12 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
             title: t('resources.pack.itemTranscription'),
             description: t('resources.pack.itemTranscriptionDesc'),
             ready: transcriptionStatus?.ready ?? false,
-            modelLabel: transcriptionEngine === 'whisper-cpp'
-                ? t('serviceCredentials.transcription.whisperCppModelFile')
-                : t('serviceCredentials.transcription.sherpaOnnxModelFile'),
+            modelLabel: t('serviceCredentials.transcription.whisperCppModelFile'),
             urls: transcriptionStatus?.downloadUrls ?? [],
             targetPath: transcriptionStatus?.archivePath ?? '',
-            download: async () => {
-                if (transcriptionEngine === 'whisper-cpp') {
-                    await settingsApi.downloadWhisperCppModel();
-                } else {
-                    await settingsApi.downloadParakeetModel();
-                }
-            },
-            cancel: async () => {
-                if (transcriptionEngine === 'whisper-cpp') {
-                    await settingsApi.cancelWhisperCppModelDownload();
-                } else {
-                    await settingsApi.cancelParakeetModelDownload();
-                }
-            },
-            remove: async () => {
-                if (transcriptionEngine === 'whisper-cpp') {
-                    await settingsApi.deleteWhisperCppModel();
-                } else {
-                    await settingsApi.deleteParakeetModel();
-                }
-            },
+            download: async () => { await settingsApi.downloadWhisperCppModel(); },
+            cancel: async () => { await settingsApi.cancelWhisperCppModelDownload(); },
+            remove: async () => { await settingsApi.deleteWhisperCppModel(); },
         },
         {
             key: 'mt',
@@ -372,21 +346,12 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
     };
 
     return (
-        <div className="p-4 space-y-4">
-            {/* 状态行：一个徽标 + 一个主按钮（就绪后换成删除） */}
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2 min-w-0">
-                    {allReady ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-green-500/10 px-2 py-0.5 text-xs font-medium text-green-600 dark:text-green-400">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            {t('resources.pack.ready')}
-                        </span>
-                    ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                            {t('resources.pack.notReady')}
-                        </span>
-                    )}
-                    <span className="text-xs text-muted-foreground truncate">
+        <div className="space-y-2">
+            <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-[1_1_210px] flex-wrap items-center gap-x-2 gap-y-1">
+                    <h3 className="ui-body font-medium">{t('resources.pack.title')}</h3>
+                    <InstallationBadge installed={allReady} />
+                    <span className="text-xs text-muted-foreground">
                         {allReady
                             ? t('resources.pack.sizeHint')
                             : t('resources.pack.progressHint', {
@@ -396,8 +361,11 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                             })}
                     </span>
                 </div>
-
-                <div className="flex shrink-0 items-center gap-2">
+                {capabilities}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="min-w-0 flex-[1_1_200px] ui-caption">{t('resources.pack.description')}</p>
+                <div className="ml-auto flex shrink-0 items-center gap-2">
                     {allReady ? (
                         <AlertDialog>
                             <AlertDialogTrigger asChild>
@@ -413,7 +381,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
                                     <AlertDialogCancel>{t('resources.pack.cancelDelete')}</AlertDialogCancel>
-                                    <AlertDialogAction onClick={() => deletePack().catch(() => null)}>
+                                    <AlertDialogAction destructive onClick={() => deletePack().catch(() => null)}>
                                         {t('resources.pack.confirmDelete')}
                                     </AlertDialogAction>
                                 </AlertDialogFooter>
@@ -423,6 +391,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                         <Button
                             type="button"
                             size="sm"
+                            variant="outline"
                             onClick={() => (downloading ? cancelDownload() : downloadPack()).catch(() => null)}
                         >
                             {downloading ? (
@@ -458,6 +427,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
             {/* 技术细节：识别方式、单项状态、手动下载教程 */}
             <button
                 type="button"
+                aria-expanded={expanded}
                 onClick={() => setExpanded((value) => !value)}
                 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
             >
@@ -469,7 +439,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                 <div className="space-y-4 border-t border-border/50 pt-3">
                     {items.map((item) => (
                         <div key={item.key} className="space-y-2">
-                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex flex-wrap gap-2 items-center justify-between">
                                 <div className="min-w-0 space-y-0.5">
                                     <div className="flex items-center gap-2 text-sm font-medium text-foreground">
                                         {item.title}
@@ -499,22 +469,6 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                                     </Button>
                                 )}
                             </div>
-
-                            {item.key === 'transcription' && (
-                                <div className="flex items-center gap-2">
-                                    <span className="text-xs text-muted-foreground">{t('resources.pack.engineLabel')}</span>
-                                    <Select
-                                        value={transcriptionEngine}
-                                        onValueChange={(value) => onChangeEngine(value as TranscriptionEngine)}
-                                    >
-                                        <SelectTrigger className="h-8 w-48 text-xs"><SelectValue /></SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="whisper-cpp">{t('resources.pack.engineHardware')}</SelectItem>
-                                            <SelectItem value="sherpa-onnx">{t('resources.pack.engineCompat')}</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                            )}
 
                             {!item.ready && (
                                 <ManualDownloadGuide variant="plain" title={t('resources.pack.manualTitle')}>

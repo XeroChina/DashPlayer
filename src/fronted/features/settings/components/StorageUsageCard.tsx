@@ -24,6 +24,7 @@ const USAGE_CHART_COLORS: Record<StorageUsageCategory, string> = {
     videos: '#3b82f6',
     favorite_clips: '#f97316',
     word_clips: '#10b981',
+    repair_cache: '#06b6d4',
     models: '#8b5cf6',
     temp: '#64748b',
     other: '#ec4899',
@@ -32,6 +33,7 @@ const USAGE_CHART_COLORS: Record<StorageUsageCategory, string> = {
 const CATEGORY_ORDER: StorageUsageCategory[] = [
     'videos',
     'word_clips',
+    'repair_cache',
     'models',
     'temp',
     'favorite_clips',
@@ -73,7 +75,7 @@ const StorageUsageSkeleton = () => {
     return (
         <div
             data-testid="storage-usage-skeleton"
-            className="flex flex-col items-center gap-6 p-4 sm:flex-row sm:gap-8"
+            className="flex flex-wrap items-center gap-6"
         >
             {/* 环形图骨架 */}
             <div className="mx-auto flex aspect-square h-44 w-44 shrink-0 items-center justify-center">
@@ -84,7 +86,7 @@ const StorageUsageSkeleton = () => {
             </div>
 
             {/* 明细列表骨架：高度与真实条目完全 1:1 对齐 */}
-            <div className="w-full min-w-0 flex-1 space-y-2">
+            <div className="min-w-0 flex-[1_1_320px] space-y-2">
                 {CATEGORY_ORDER.map((key) => (
                     <div
                         key={key}
@@ -183,7 +185,7 @@ const StorageUsageCard = ({ usage, loading, onRefresh }: StorageUsageCardProps) 
                     <p>{emptyOrUnavailableMessage}</p>
                 </div>
             ) : (
-                <div className="flex flex-col items-center gap-6 p-4 sm:flex-row sm:gap-8">
+                <div className="flex flex-wrap items-center gap-6">
                     <ChartContainer
                         config={chartConfig}
                         className="mx-auto aspect-square h-44 w-44 shrink-0"
@@ -227,7 +229,7 @@ const StorageUsageCard = ({ usage, loading, onRefresh }: StorageUsageCardProps) 
                             </Pie>
                         </PieChart>
                     </ChartContainer>
-                    <div className="w-full min-w-0 flex-1 space-y-2">
+                    <div className="min-w-0 flex-[1_1_320px] space-y-2">
                         {(usage?.items ?? []).map((item) => {
                             const ratio = totalBytes > 0 ? item.bytes / totalBytes : 0;
                             const percentage = (ratio * 100).toFixed(1);

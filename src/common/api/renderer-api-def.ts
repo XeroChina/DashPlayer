@@ -1,4 +1,4 @@
-import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
+import type { DictionaryProgress } from '@/common/types/DictionaryResult';
 import type { RendererTranslationItem } from '@/common/types/TranslationResult';
 import type { TranscriptTaskUpdate } from '@/common/contracts/transcript/transcript-task';
 import type { Sentence } from '@/common/types/SentenceC';
@@ -32,7 +32,6 @@ interface UIRendererDef {
         },
         return: void
     };
-    'settings/parakeet-model-download-progress': { params: { percent: number; downloaded: number; total: number; phase: ModelDownloadPhase }, return: void };
     'settings/sherpa-tts-model-download-progress': { params: { percent: number; downloaded: number; total: number; phase: ModelDownloadPhase }, return: void };
     'settings/whisper-cpp-model-download-progress': { params: { percent: number; downloaded: number; total: number; phase: ModelDownloadPhase }, return: void };
     'settings/local-ai-model-download-progress': {
@@ -47,6 +46,13 @@ interface UIRendererDef {
         params: PiRuntimeDownloadProgress,
         return: void
     };
+    'watch-history/remote-progress': {
+        params: {
+            videoId: string;
+            position: number;
+        },
+        return: void
+    };
 }
 
 // 翻译相关的前端API定义
@@ -56,15 +62,7 @@ interface TranslationRendererDef {
 
 // 字典相关的前端API定义
 interface DictionaryRendererDef {
-    'dictionary/openai-update': {
-        params: {
-            requestId: string;
-            word: string;
-            data: OpenAIDictionaryResult;
-            isComplete?: boolean;
-        },
-        return: void
-    };
+    'dictionary/progress': { params: DictionaryProgress, return: void };
 }
 
 // 转录相关的前端API定义

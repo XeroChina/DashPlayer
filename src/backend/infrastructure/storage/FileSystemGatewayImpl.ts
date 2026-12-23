@@ -69,6 +69,19 @@ export default class FileSystemGatewayImpl implements FileSystemGateway {
     }
 
     /**
+     * 获取普通文件最后修改时间戳。
+     * @param filePath 文件绝对路径。
+     * @returns 最后修改时间戳，单位为毫秒。
+     */
+    public async getFileMtimeMs(filePath: string): Promise<number> {
+        const stat = await fs.stat(filePath);
+        if (!stat.isFile()) {
+            throw new Error(`目标路径不是文件：${filePath}`);
+        }
+        return stat.mtimeMs;
+    }
+
+    /**
      * 读取文本文件，并根据文件内容识别常见字符编码。
      * @param filePath 文件绝对路径。
      * @returns 解码后的文件文本。
@@ -78,6 +91,15 @@ export default class FileSystemGatewayImpl implements FileSystemGateway {
         const detected = jschardet.detect(buffer);
         const encoding = detected.encoding || 'utf-8';
         return iconv.decode(buffer, encoding);
+    }
+
+    /**
+     * 直接按 UTF-8 编码读取文本文件，避免对 JSON 等固定编码文件执行统计编码探测。
+     * @param filePath 文件绝对路径。
+     * @returns UTF-8 解码后的文本内容。
+     */
+    public async readUtf8File(filePath: string): Promise<string> {
+        return fs.readFile(filePath, 'utf8');
     }
 
     /**

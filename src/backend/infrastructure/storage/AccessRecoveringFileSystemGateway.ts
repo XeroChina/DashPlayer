@@ -70,6 +70,16 @@ export default class AccessRecoveringFileSystemGateway implements FileSystemGate
     }
 
     /**
+     * 获取普通文件最后修改时间戳。
+     * @param filePath 文件绝对路径。
+     * @returns 最后修改时间戳，单位为毫秒。
+     */
+    public async getFileMtimeMs(filePath: string): Promise<number> {
+        await this.ensureAccessible(filePath);
+        return this.inner.getFileMtimeMs(filePath);
+    }
+
+    /**
      * 读取文本文件，并自动识别常见字符编码。
      * @param filePath 文件绝对路径。
      * @returns 文件文本内容。
@@ -77,6 +87,16 @@ export default class AccessRecoveringFileSystemGateway implements FileSystemGate
     public async readTextFile(filePath: string): Promise<string> {
         await this.ensureAccessible(filePath);
         return this.inner.readTextFile(filePath);
+    }
+
+    /**
+     * 直接按 UTF-8 编码读取文本文件。
+     * @param filePath 文件绝对路径。
+     * @returns UTF-8 解码后的文本内容。
+     */
+    public async readUtf8File(filePath: string): Promise<string> {
+        await this.ensureAccessible(filePath);
+        return this.inner.readUtf8File(filePath);
     }
 
     /**

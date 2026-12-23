@@ -9,8 +9,7 @@ import type { VirtuosoHandle } from 'react-virtuoso';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { useStoreWithEqualityFn } from 'zustand/traditional';
-import type { Ele } from './useBoundary';
-import useLayout from '@/fronted/hooks/useLayout';
+import type { SubtitleBoundary } from './useBoundary';
 import { recordScrollRequest } from '@/fronted/features/player/dev/scrollWriteLog';
 
 export type ScrollState =
@@ -35,8 +34,11 @@ const TIMING = {
     TOP_SETTLE: 500,
     /** 模式切换期间冻结测量的时长 */
     PAUSE_MEASUREMENT: 500,
+    /** 头插锚点补偿写入后忽略瞬态 scroll 事件的沉降时长（覆盖 Virtuoso 内部 150ms 重试窗口） */
+    PREPEND_SETTLE: 200,
 };
 
+/** 字幕跟随状态，包含当前行、滚动进度和可视区域的测量入口。 */
 export type SubtitleScrollState = {
     internal: {
         virtuoso: VirtuosoHandle | null;
@@ -73,20 +75,25 @@ export type SubtitleScrollState = {
          * hold 结束后也不补算——用户主动切换布局时，位置以 hold 的结果为准。
          */
         holdActive: boolean;
+        /** 头插锚点补偿保护期标记：为 true 时忽略瞬态滚动事件，防止误切换为浏览态。 */
+        compensatingPrepend: boolean;
+        /** 自动结束头插补偿保护期的定时器。 */
+        compensateTimer: number | undefined | NodeJS.Timeout;
     };
     scrollState: ScrollState;
-    /** 字幕容器可视安全边界；组件挂载、useBoundary 测量完成前为 null */
-    boundary: Ele | null;
+    /** 实时读取字幕安全边界，容器隐藏时没有可用坐标。 */
+    readBoundary: (() => SubtitleBoundary | null) | null;
 };
 
+/** 字幕跟随、手动浏览和布局变化的操作入口。 */
 export type SubtitleScrollActions = {
     onScrolling: () => void;
     updateCurrentRef: (ref: HTMLDivElement | null, listPosition: number) => void;
     /** 统一的同步入口：确保当前句位于可视边界内（第一性原理的实现） */
     syncIntoView: (listPosition: number) => void;
     onUserFinishScrolling: () => void;
-    setVirtuoso: (virtuoso: VirtuosoHandle) => void;
-    updateBoundary: (boundary: Ele) => void;
+    setVirtuoso: (virtuoso: VirtuosoHandle | null) => void;
+    setBoundaryReader: (reader: SubtitleScrollState['readBoundary']) => void;
     updateVisibleRange: (range: [number, number]) => void;
     pauseMeasurement: () => void;
     delaySetNormal: () => void;
@@ -99,14 +106,16 @@ export type SubtitleScrollActions = {
     resetSyncDedupe: () => void;
     /** 挂起/恢复自动跟随；由「侧栏译文」hold 意图在自身生命周期内调用。 */
     setHoldActive: (active: boolean) => void;
-};
-
-const getEle = (ele: HTMLDivElement): Ele => {
-    const rect = ele.getBoundingClientRect();
-    return {
-        yt: rect.top,
-        yb: rect.bottom,
-    };
+    /**
+     * 开启头插锚点补偿保护窗口，并在同会话头插导致当前句数组下标顺移时同步平移内部下标记忆。
+     *
+     * @param shift 可选的下标平移映射（仅当 `from !== to` 时平移内部记忆，不改变滚动状态）。
+     */
+    beginPrependCompensation: (shift?: { from: number; to: number }) => void;
+    /**
+     * 刷新头插补偿保护期定时器（即将执行补偿滚动前调用，从此刻起延后沉降结束时间）。
+     */
+    refreshPrependGuard: () => void;
 };
 
 const useSubtitleScroll = create(
@@ -158,11 +167,11 @@ const useSubtitleScroll = create(
             };
 
             /**
-             * 判断 currentRef 指向的行是否已在可视安全边界内。
+             * 用同一时刻的视口坐标判断当前行是否完整可见。
              * 行不在渲染范围（含游离的旧 DOM 节点）或边界未就绪时一律视为不可见。
              */
-            const inBoundary = () => {
-                const { boundary, internal } = get();
+            const inBoundary = (boundary = get().readBoundary?.()) => {
+                const { internal } = get();
                 if (!boundary || !internal.currentRef) {
                     return false;
                 }
@@ -170,8 +179,8 @@ const useSubtitleScroll = create(
                 if (pos < internal.visibleRange[0] || pos > internal.visibleRange[1]) {
                     return false;
                 }
-                const ele = getEle(internal.currentRef);
-                return ele.yt >= boundary.yt && ele.yb <= boundary.yb;
+                const ele = internal.currentRef.getBoundingClientRect();
+                return ele.top >= boundary.top && ele.bottom <= boundary.bottom;
             };
 
             /**
@@ -195,6 +204,30 @@ const useSubtitleScroll = create(
                 }, 0);
             };
 
+            /** 取消头插补偿保护期定时器并关闭保护标记。 */
+            const clearPrependGuard = () => {
+                const internal = get().internal;
+                if (internal.compensateTimer) {
+                    clearTimeout(internal.compensateTimer);
+                    internal.compensateTimer = undefined;
+                }
+                internal.compensatingPrepend = false;
+            };
+
+            /** 开启或延续头插补偿保护期，超时后自动结束。 */
+            const armPrependGuard = () => {
+                const internal = get().internal;
+                if (internal.compensateTimer) {
+                    clearTimeout(internal.compensateTimer);
+                }
+                internal.compensatingPrepend = true;
+                internal.compensateTimer = setTimeout(() => {
+                    const currentInternal = get().internal;
+                    currentInternal.compensateTimer = undefined;
+                    currentInternal.compensatingPrepend = false;
+                }, TIMING.PREPEND_SETTLE);
+            };
+
             return {
                 internal: {
                     virtuoso: null,
@@ -210,12 +243,17 @@ const useSubtitleScroll = create(
                     syncPending: false,
                     interrupted: false,
                     holdActive: false,
+                    compensatingPrepend: false,
+                    compensateTimer: undefined,
                 },
                 scrollState: 'NORMAL',
-                boundary: null,
+                readBoundary: null,
                 onScrolling: () => {
                     const cs = get().scrollState;
                     if (cs === 'PAUSE_MEASUREMENT') {
+                        return;
+                    }
+                    if (get().internal.compensatingPrepend) {
                         return;
                     }
                     // 用户输入中断后，跳过一拍 scroll 事件，防止自动滚动动画残余触发误切换
@@ -232,10 +270,11 @@ const useSubtitleScroll = create(
                     }
                     if (cs === 'NORMAL') {
                         // 边界未就绪时不做越界判定，避免启动期误判为浏览态
-                        if (!get().boundary) {
+                        const boundary = get().readBoundary?.();
+                        if (!boundary) {
                             return;
                         }
-                        if (get().internal.currentRef && !inBoundary()) {
+                        if (get().internal.currentRef && !inBoundary(boundary)) {
                             cancelPendingTimers();
                             set({ scrollState: 'USER_BROWSING' });
                         }
@@ -291,7 +330,7 @@ const useSubtitleScroll = create(
                  * - 越出下边界：两阶段——先瞬移钉在下边界，停歇后平滑归顶
                  */
                 syncIntoView: (listPosition: number) => {
-                    const { scrollState, boundary, internal } = get();
+                    const { scrollState, readBoundary, internal } = get();
                     internal.syncPending = false;
                     if (internal.holdActive) {
                         return;
@@ -302,6 +341,7 @@ const useSubtitleScroll = create(
                     // 记下这次处理过的目标：随后因为重排而重挂 ref 的回调目标与它相同，应当被去重拦下
                     internal.lastSyncIndex = listPosition;
                     const { virtuoso } = internal;
+                    const boundary = readBoundary?.();
                     if (!virtuoso || !boundary || listPosition < 0) {
                         return;
                     }
@@ -340,13 +380,13 @@ const useSubtitleScroll = create(
                     internal.currentListPosition = listPosition;
                     internal.deferredPosition = -1;
 
-                    const ele = getEle(ref);
-                    if (ele.yt >= boundary.yt && ele.yb <= boundary.yb) {
+                    const ele = ref.getBoundingClientRect();
+                    if (ele.top >= boundary.top && ele.bottom <= boundary.bottom) {
                         return;
                     }
 
                     // 向上切句或越出上边界：瞬跳严格对齐顶部，绝不贴底
-                    if (movingUp || ele.yt < boundary.yt) {
+                    if (movingUp || ele.top < boundary.top) {
                         executeScroll(virtuoso, listPosition, { align: 'start' });
                         return;
                     }
@@ -355,16 +395,10 @@ const useSubtitleScroll = create(
                     // 第一阶段：立即以最小距离瞬移，把当前行钉在下边界（连按切句不跳变）
                     cancelPendingTimers();
                     set({ scrollState: 'AUTO_SCROLLING' });
-                    const { showSideBar } = useLayout.getState();
-                    if (showSideBar) {
-                        // 小窗容器被 CSS transform 缩放，scrollBy 的布局像素与视觉坐标不一致，
-                        // 改用 Virtuoso 原生对齐规避缩放换算
-                        recordScrollRequest('subtitle-scroll:pin-end');
-                        virtuoso.scrollToIndex({ index: listPosition, align: 'end', behavior: 'auto' });
-                    } else {
-                        recordScrollRequest('subtitle-scroll:scroll-by');
-                        virtuoso.scrollBy({ top: ele.yb - boundary.yb });
-                    }
+                    // 行与边界的差值是视口像素，滚动距离必须换回布局像素。
+                    const distance = (ele.bottom - boundary.bottom) / boundary.scale;
+                    recordScrollRequest('subtitle-scroll:scroll-by');
+                    virtuoso.scrollBy({ top: distance });
 
                     // 第二阶段：切句停歇后，平滑把当前行滚动到顶部
                     internal.scrollTopTimer = setTimeout(() => {
@@ -372,10 +406,14 @@ const useSubtitleScroll = create(
                         if (cs === 'USER_BROWSING' || cs === 'PAUSE_MEASUREMENT') {
                             return;
                         }
+                        const targetPosition = get().internal.currentListPosition;
+                        if (targetPosition < 0) {
+                            return;
+                        }
                         set({ scrollState: 'AUTO_SCROLLING' });
                         recordScrollRequest('subtitle-scroll:settle-to-start');
                         virtuoso.scrollToIndex({
-                            index: listPosition,
+                            index: targetPosition,
                             align: 'start',
                             behavior: 'smooth',
                         });
@@ -390,23 +428,21 @@ const useSubtitleScroll = create(
                     }
                 },
                 /**
-                 * 更新可视安全边界。
+                 * 注册实时测量函数，卸载时清除对容器的引用。
                  * 边界变化（分栏拖动、窗口缩放、全屏切换）可能把当前行挤出屏幕，
                  * NORMAL 态下重新调度一次同步，把当前行拉回边界内。
                  */
-                updateBoundary: (boundary: Ele) => {
-                    set({ boundary });
+                setBoundaryReader: (readBoundary) => {
+                    set({ readBoundary });
                     const { scrollState } = get();
-                    if (scrollState !== 'NORMAL') {
+                    if (!readBoundary || scrollState !== 'NORMAL') {
                         return;
                     }
                     scheduleSync();
                 },
-                setVirtuoso: (virtuoso: VirtuosoHandle) => {
-                    const internal = get().internal;
-                    internal.virtuoso = virtuoso;
-                    // 列表实例是新挂的：去重记忆作废，否则新列表同一下标的首次同步会被误判成重复请求
-                    internal.lastSyncIndex = -1;
+                /** 重渲染也会重绑列表句柄，只有切换字幕会话才清除切句记忆。 */
+                setVirtuoso: (virtuoso) => {
+                    get().internal.virtuoso = virtuoso;
                 },
                 updateVisibleRange: (range: [number, number]) => {
                     const current = get().internal.visibleRange;
@@ -441,6 +477,9 @@ const useSubtitleScroll = create(
                 delaySetNormal,
                 onUserInterrupt: () => {
                     const { scrollState, internal } = get();
+                    if (internal.compensatingPrepend) {
+                        clearPrependGuard();
+                    }
                     if (scrollState !== 'AUTO_SCROLLING') {
                         return;
                     }
@@ -449,7 +488,33 @@ const useSubtitleScroll = create(
                     set({ scrollState: 'USER_BROWSING' });
                 },
                 resetSyncDedupe: () => {
+                    clearPrependGuard();
                     get().internal.lastSyncIndex = -1;
+                },
+                beginPrependCompensation: (shift) => {
+                    armPrependGuard();
+                    if (!shift || shift.from === shift.to) {
+                        return;
+                    }
+                    const internal = get().internal;
+                    if (internal.currentListPosition === shift.from) {
+                        internal.currentListPosition = shift.to;
+                    }
+                    if (internal.currentRefPosition === shift.from) {
+                        internal.currentRefPosition = shift.to;
+                    }
+                    if (internal.lastSyncedPosition === shift.from) {
+                        internal.lastSyncedPosition = shift.to;
+                    }
+                    if (internal.lastSyncIndex === shift.from) {
+                        internal.lastSyncIndex = shift.to;
+                    }
+                    if (internal.deferredPosition === shift.from) {
+                        internal.deferredPosition = shift.to;
+                    }
+                },
+                refreshPrependGuard: () => {
+                    armPrependGuard();
                 },
                 setHoldActive: (active: boolean) => {
                     const internal = get().internal;

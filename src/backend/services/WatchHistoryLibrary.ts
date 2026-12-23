@@ -8,7 +8,6 @@ import { StorageDirectoryTarget } from '@/backend/services/gateways/storage/Stor
 import { ObjUtil } from '@/backend/utils/ObjUtil';
 import MediaUtil from '@/common/utils/MediaUtil';
 import TimeUtil from '@/common/utils/TimeUtil';
-import { getHtml5VariantPath } from '@/backend/services/watch-history-file-rules';
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
 
 /**
@@ -55,7 +54,7 @@ export default class WatchHistoryLibrary {
                 continue;
             }
             if (MediaUtil.isMedia(filePath) && await this.fileSystemGateway.fileExists(filePath)) {
-                ids.push(...await this.ensureRecord(await this.preferHtml5VideoPath(filePath)));
+                ids.push(...await this.ensureRecord(filePath));
             }
         }
 
@@ -189,16 +188,5 @@ export default class WatchHistoryLibrary {
      */
     private mapId(folder: string, fileName: string, projectType: WatchHistoryProjectType): string {
         return ObjUtil.hash(`${folder}-${fileName}-${projectType}`);
-    }
-
-    /**
-     * 优先选择视频已生成的 HTML5 变体。
-     *
-     * @param filePath 原始视频或 HTML5 变体路径。
-     * @returns HTML5 变体存在时返回其路径，否则返回原路径。
-     */
-    public async preferHtml5VideoPath(filePath: string): Promise<string> {
-        const html5Path = getHtml5VariantPath(filePath);
-        return await this.fileSystemGateway.fileExists(html5Path) ? html5Path : filePath;
     }
 }

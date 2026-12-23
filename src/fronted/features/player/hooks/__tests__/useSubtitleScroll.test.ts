@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { VirtuosoHandle } from 'react-virtuoso';
 import useSubtitleScroll from '../useSubtitleScroll';
-import useLayout from '@/fronted/hooks/useLayout';
+import { measureSubtitleBoundary } from '../useBoundary';
 
 /** 构造 rect 固定的 mock 字幕行 */
 const mockRow = (top: number, bottom: number) =>
@@ -24,7 +24,7 @@ const mockVirtuoso = () => {
 const resetStore = () => {
     useSubtitleScroll.setState({
         scrollState: 'NORMAL',
-        boundary: { yt: 50, yb: 500 },
+        readBoundary: () => ({ top: 50, bottom: 500, scale: 1 }),
         internal: {
             virtuoso: null,
             currentListPosition: -1,
@@ -39,6 +39,8 @@ const resetStore = () => {
             syncPending: false,
             interrupted: false,
             holdActive: false,
+            compensatingPrepend: false,
+            compensateTimer: undefined,
         },
     });
 };
@@ -47,7 +49,6 @@ describe('useSubtitleScroll', () => {
     beforeEach(() => {
         vi.useFakeTimers();
         resetStore();
-        useLayout.setState({ showSideBar: false });
     });
 
     afterEach(() => {
@@ -221,30 +222,46 @@ describe('useSubtitleScroll', () => {
         );
     });
 
-    it('小窗模式下触底时用原生 end 对齐替代 scrollBy，规避 transform 缩放坐标偏差', () => {
-        useLayout.setState({ showSideBar: true });
+    it.each([0.5, 0.625, 1])('缩放到 %s 倍时，触底只滚到安全边界，停下后再平滑归顶', (scale) => {
+        const container = document.createElement('div');
+        const row = document.createElement('div');
+        const top = 180;
+        Object.defineProperty(container, 'offsetHeight', { value: 500 });
+        container.getBoundingClientRect = () => new DOMRect(0, top, 200, 500 * scale);
+        row.getBoundingClientRect = () => new DOMRect(0, top + (576 - container.scrollTop) * scale, 200, 40 * scale);
         const virtuoso = mockVirtuoso();
+        virtuoso.scrollBy.mockImplementation(({ top: distance }) => {
+            container.scrollTop += distance;
+        });
         useSubtitleScroll.setState({
+            readBoundary: () => measureSubtitleBoundary(container),
             internal: {
                 ...useSubtitleScroll.getState().internal,
                 virtuoso: virtuoso.handle,
                 currentListPosition: 5,
                 currentRefPosition: 5,
-                currentRef: mockRow(600, 640),
+                currentRef: row,
                 lastSyncedPosition: 4,
             },
         });
 
         useSubtitleScroll.getState().syncIntoView(5);
 
-        expect(virtuoso.scrollBy).not.toHaveBeenCalled();
+        expect(container.scrollTop).toBe(140);
+        expect(row.getBoundingClientRect().bottom).toBe(top + (500 - 24) * scale);
+        vi.advanceTimersByTime(249);
+        expect(virtuoso.scrollToIndex).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
         expect(virtuoso.scrollToIndex).toHaveBeenCalledWith(
-            expect.objectContaining({ index: 5, align: 'end', behavior: 'auto' })
+            expect.objectContaining({ index: 5, align: 'start', behavior: 'smooth' })
         );
     });
 
-    it('当前行已在安全边界内时不产生任何滚动', () => {
+    it('播放器从小窗恢复后，切到可见的下一句或上一句都不滚动', () => {
         const virtuoso = mockVirtuoso();
+        let bounds = { top: 350, bottom: 600, scale: 0.5 };
+        useSubtitleScroll.getState().setBoundaryReader(() => bounds);
+        bounds = { top: 50, bottom: 700, scale: 1 };
         useSubtitleScroll.setState({
             internal: {
                 ...useSubtitleScroll.getState().internal,
@@ -257,13 +274,18 @@ describe('useSubtitleScroll', () => {
         });
 
         useSubtitleScroll.getState().syncIntoView(5);
+        useSubtitleScroll.getState().updateCurrentRef(mockRow(160, 200), 6);
+        vi.advanceTimersByTime(0);
+        expect(useSubtitleScroll.getState().scrollState).toBe('NORMAL');
+        useSubtitleScroll.getState().updateCurrentRef(mockRow(100, 140), 5);
+        vi.advanceTimersByTime(0);
 
         expect(virtuoso.scrollToIndex).not.toHaveBeenCalled();
         expect(virtuoso.scrollBy).not.toHaveBeenCalled();
         expect(useSubtitleScroll.getState().scrollState).toBe('NORMAL');
     });
 
-    it('列表重排重挂当前行 ref 时不再同步，不把用户滚开的位置拉回当前句', () => {
+    it('列表重排重新绑定后，不把用户滚开的位置拉回当前句', () => {
         const virtuoso = mockVirtuoso();
         // 行已经因译文开关变化而变矮，当前句被顶到上边界之上（用户看的是另一段内容）
         useSubtitleScroll.setState({
@@ -278,7 +300,9 @@ describe('useSubtitleScroll', () => {
             },
         });
 
-        // Virtuoso 重排后重新挂 ref：目标下标没变，只是节点换了
+        // 重排时列表句柄和行节点会先后重新绑定，当前句没有改变。
+        useSubtitleScroll.getState().setVirtuoso(null);
+        useSubtitleScroll.getState().setVirtuoso(virtuoso.handle);
         useSubtitleScroll.getState().updateCurrentRef(mockRow(20, 60), 5);
         vi.advanceTimersByTime(0);
 
@@ -408,5 +432,92 @@ describe('useSubtitleScroll', () => {
 
         expect(virtuoso.scrollBy).toHaveBeenCalledWith({ top: 140 });
         expect(useSubtitleScroll.getState().internal.lastSyncIndex).toBe(7);
+    });
+
+    it('增量头插平移当前句下标后，重挂当前行 ref 不会误触发切句滚动', () => {
+        const virtuoso = mockVirtuoso();
+        useSubtitleScroll.setState({
+            internal: {
+                ...useSubtitleScroll.getState().internal,
+                virtuoso: virtuoso.handle,
+                currentListPosition: 5,
+                currentRefPosition: 5,
+                currentRef: mockRow(100, 140),
+                lastSyncedPosition: 5,
+                lastSyncIndex: 5,
+            },
+        });
+
+        // 头部插入 8 条句子后，原第 5 句顺移到下标 13（即使暂被挤出下界等待头插补偿）
+        useSubtitleScroll.getState().beginPrependCompensation({ from: 5, to: 13 });
+        useSubtitleScroll.getState().updateCurrentRef(mockRow(600, 640), 13);
+        vi.advanceTimersByTime(0);
+
+        expect(virtuoso.scrollToIndex).not.toHaveBeenCalled();
+        expect(virtuoso.scrollBy).not.toHaveBeenCalled();
+        expect(useSubtitleScroll.getState().scrollState).toBe('NORMAL');
+        expect(useSubtitleScroll.getState().internal.lastSyncIndex).toBe(13);
+        expect(useSubtitleScroll.getState().internal.lastSyncedPosition).toBe(13);
+    });
+
+    it('头插补偿保护窗口内的滚动事件不影响原有滚动状态，窗口结束后恢复正常越界判定', () => {
+        useSubtitleScroll.setState({
+            scrollState: 'NORMAL',
+            internal: {
+                ...useSubtitleScroll.getState().internal,
+                currentRefPosition: 10,
+                currentRef: mockRow(600, 640), // 越界（安全下界 500）
+            },
+        });
+
+        useSubtitleScroll.getState().beginPrependCompensation();
+        useSubtitleScroll.getState().onScrolling();
+        expect(useSubtitleScroll.getState().scrollState).toBe('NORMAL');
+
+        // 浏览态下同样不会被误清掉或干扰
+        useSubtitleScroll.setState({
+            scrollState: 'USER_BROWSING',
+            internal: {
+                ...useSubtitleScroll.getState().internal,
+                currentRefPosition: 10,
+                currentRef: mockRow(100, 140), // 边界内
+            },
+        });
+        useSubtitleScroll.getState().refreshPrependGuard();
+        useSubtitleScroll.getState().onScrolling();
+        vi.advanceTimersByTime(200);
+        expect(useSubtitleScroll.getState().scrollState).toBe('USER_BROWSING');
+
+        // 保护窗口结束，再出现越界滚动时恢复正常状态机判定
+        useSubtitleScroll.setState({
+            scrollState: 'NORMAL',
+            internal: {
+                ...useSubtitleScroll.getState().internal,
+                currentRefPosition: 10,
+                currentRef: mockRow(600, 640),
+            },
+        });
+        useSubtitleScroll.getState().onScrolling();
+        expect(useSubtitleScroll.getState().scrollState).toBe('USER_BROWSING');
+    });
+
+    it('头插补偿保护窗口内用户主动输入中断会立刻解除保护，随后越界滚动正常进入浏览态', () => {
+        useSubtitleScroll.setState({
+            scrollState: 'NORMAL',
+            internal: {
+                ...useSubtitleScroll.getState().internal,
+                currentRefPosition: 10,
+                currentRef: mockRow(600, 640),
+            },
+        });
+
+        useSubtitleScroll.getState().beginPrependCompensation();
+        expect(useSubtitleScroll.getState().internal.compensatingPrepend).toBe(true);
+
+        useSubtitleScroll.getState().onUserInterrupt();
+        expect(useSubtitleScroll.getState().internal.compensatingPrepend).toBe(false);
+
+        useSubtitleScroll.getState().onScrolling();
+        expect(useSubtitleScroll.getState().scrollState).toBe('USER_BROWSING');
     });
 });

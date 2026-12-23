@@ -12,27 +12,23 @@ import type { Sentence } from '@/common/types/SentenceC';
 import useTranslation from '@/fronted/features/player/translationStore';
 import useVocabulary from '@/fronted/features/player/vocabularyStore';
 import { shallow } from 'zustand/shallow';
-import { splitWords, isWordToken, cleanWord } from '@/common/utils/subtitle';
-import { Bookmark, Pause, Repeat1 } from 'lucide-react';
+import { Bookmark, CornerDownRight, Pause, Repeat1 } from 'lucide-react';
 import DubbingMark from '@/fronted/features/player/dubbing/components/DubbingMark';
 
+/**
+ * 侧边字幕卡片组件入参。
+ */
 interface SideSentenceNewParam {
     sentence: Sentence;
-    onClick: (sentence: Sentence) => void;
+    onClick?: (sentence: Sentence) => void;
     isCurrent: boolean;
     isRepeat: boolean;
+    isPassThrough?: boolean;
     selectionState?: {
         isMember: boolean;
         isGroupStart: boolean;
         isGroupEnd: boolean;
     };
-}
-
-interface Part {
-    content: string;
-    isWord: boolean;
-    id: string;
-    isVocab?: boolean | "";
 }
 
 const IconTip = ({ tip, children }: { tip: string; children: React.ReactNode }) => {
@@ -70,6 +66,14 @@ const RepeatAudioWave = () => (
     </IconTip>
 );
 
+const PassThroughIcon = () => (
+    <IconTip tip="sideSentence.passThrough">
+        <div className="flex items-center justify-center w-4 h-4 text-amber-600 dark:text-amber-400 animate-pulse">
+            <CornerDownRight className="w-3.5 h-3.5" />
+        </div>
+    </IconTip>
+);
+
 const PausedIcon = () => (
     <IconTip tip="sideSentence.paused">
         <div className="flex items-center justify-center w-4 h-4 text-stone-400 dark:text-neutral-500">
@@ -93,9 +97,10 @@ const SIDE_CARD_THEME = {
 /**
  * 渲染侧边字幕条目（实体卡片流设计：实色卡片、清晰层次与高亮聚焦）。
  */
-const SideSentence = forwardRef<HTMLDivElement, SideSentenceNewParam>(
-    ({ sentence, onClick, isCurrent, isRepeat, selectionState }: SideSentenceNewParam, ref) => {
-        const playing = usePlayerState((state) => state.playing);
+const SideSentenceBase = forwardRef<HTMLDivElement, SideSentenceNewParam>(
+    ({ sentence, onClick, isCurrent, isRepeat, isPassThrough = false, selectionState }: SideSentenceNewParam, ref) => {
+        // 仅当前句展示播放/暂停状态图标，非当前句恒返回 false，避免播放态切换触发全列表重渲染
+        const playing = usePlayerState((state) => (isCurrent ? state.playing : false));
         const { showEn, syncSide, showSideTranslation } = usePlayerUiState(
             (s) => ({ showEn: s.showEn, syncSide: s.syncSide, showSideTranslation: s.showSideTranslation }),
             shallow
@@ -107,7 +112,6 @@ const SideSentence = forwardRef<HTMLDivElement, SideSentenceNewParam>(
                 showSideTranslation ? state.translations.get(translationKey) : undefined
             ) || '';
         
-        const primaryText = sentence.text || '';
         // 译文行受侧栏译文开关控制：原文行始终显示，关掉译文时整行不占位
         const secondaryText = showSideTranslation ? (sentence.textZH || newTranslation || '') : '';
 
@@ -117,51 +121,35 @@ const SideSentence = forwardRef<HTMLDivElement, SideSentenceNewParam>(
         const isFavourite = useFavouriteClip((s) => s.lineClip.get(mapClipKey(useFile.getState().srtHash, sentence.index)) ?? false);
         const [hover, setHover] = React.useState(false);
         const show = !syncSide ? true : showEn;
-        const vocabularyStore = useVocabulary();
-        const isVocabularyWord = vocabularyStore.isVocabularyWord;
+        const vocabulary = useVocabulary((s) => s.vocabularyWords);
+        const corrections = useVocabulary(s => s.corrections);
 
         const renderStatusIcon = () => {
             if (!isCurrent) return null;
+            if (isPassThrough) return <PassThroughIcon />;
             if (playing) {
                 return isRepeat ? <RepeatAudioWave /> : <PlayingAudioWave />;
             }
             return <PausedIcon />;
         };
 
-        // 分割文本为单词和非单词部分
-        const splitText = (text: string): Part[] => {
-            const textHash = text;
-            return splitWords(text)
-                .map((w, index) => {
-                    const cleaned = cleanWord(w);
-                    return {
-                        content: w,
-                        isWord: isWordToken(w),
-                        id: `${textHash}:${index}`,
-                        isVocab: cleaned && isVocabularyWord(cleaned)
-                    };
-                });
-        };
-
-        const renderHighlightedText = (text: string) => {
-            const parts = splitText(text);
-            return parts.map((part) => {
-                if (part.isVocab) {
-                    return (
-                        <span
-                            key={part.id}
-                            className={cn(
-                                'underline decoration-dotted underline-offset-[0.2em] transition-colors',
-                                isCurrent
-                                    ? 'decoration-stone-900/60 dark:decoration-white/70'
-                                    : 'decoration-stone-400/50 dark:decoration-neutral-500/50'
-                            )}
-                        >
-                            {part.content}
-                        </span>
-                    );
-                }
-                return <span key={part.id}>{part.content}</span>;
+        /** 使用主字幕的分词和原形，保留原文空白及标点。 */
+        const renderHighlightedText = () => {
+            return sentence.struct.map((part, index) => {
+                if (part.kind !== 'word' || !vocabulary.has(corrections.get(part) ?? part.lemma)) return part.text;
+                return (
+                    <span
+                        key={index}
+                        className={cn(
+                            'underline decoration-dotted underline-offset-[0.2em] transition-colors',
+                            isCurrent
+                                ? 'decoration-stone-900/60 dark:decoration-white/70'
+                                : 'decoration-stone-400/50 dark:decoration-neutral-500/50'
+                        )}
+                    >
+                        {part.text}
+                    </span>
+                );
             });
         };
 
@@ -206,9 +194,7 @@ const SideSentence = forwardRef<HTMLDivElement, SideSentenceNewParam>(
                     ),
                     selectionClass
                 )}
-                onClick={() => {
-                    onClick(sentence);
-                }}
+                onClick={onClick ? () => onClick(sentence) : undefined}
                 onMouseEnter={() => {
                     setHover(true);
                 }}
@@ -264,7 +250,7 @@ const SideSentence = forwardRef<HTMLDivElement, SideSentenceNewParam>(
                 {/* 文本内容区：水平居中对齐 */}
                 <motion.div
                     className={cn(
-                        'relative z-10 flex-1 min-w-0 flex flex-col items-center justify-center text-center transition-opacity duration-300',
+                        'font-reading relative z-10 flex-1 min-w-0 flex flex-col items-center justify-center text-center transition-opacity duration-300',
                         hover || show ? 'opacity-100' : 'opacity-0'
                     )}
                     initial={{ opacity: 0 }}
@@ -281,7 +267,7 @@ const SideSentence = forwardRef<HTMLDivElement, SideSentenceNewParam>(
                             ? 'text-stone-950 dark:text-white'
                             : 'text-stone-700 dark:text-neutral-300 group-hover:text-stone-950 dark:group-hover:text-white'
                     )}>
-                        {renderHighlightedText(primaryText)}
+                        {renderHighlightedText()}
                     </div>
 
                     {/* 中文译文：水平居中，激活与非激活字体大小严格一致，加深文本颜色以确保高可读性。
@@ -305,6 +291,45 @@ const SideSentence = forwardRef<HTMLDivElement, SideSentenceNewParam>(
     }
 );
 
-SideSentence.displayName = 'SideSentence';
+SideSentenceBase.displayName = 'SideSentence';
+
+/**
+ * 精准比较侧边字幕卡片入参，确保切句时仅上一句与新当前句重渲染，避免可视区全量重绘。
+ *
+ * @param prev 上一次渲染的入参
+ * @param next 本次渲染的入参
+ * @returns 入参等价无需重渲染时返回 true
+ */
+function areSideSentencePropsEqual(
+    prev: SideSentenceNewParam,
+    next: SideSentenceNewParam
+): boolean {
+    if (
+        prev.sentence !== next.sentence ||
+        prev.onClick !== next.onClick ||
+        prev.isCurrent !== next.isCurrent
+    ) {
+        return false;
+    }
+    // 仅当前句展示循环/放行状态图标，非当前句忽略这两个字段的波动
+    if (next.isCurrent && (prev.isRepeat !== next.isRepeat || prev.isPassThrough !== next.isPassThrough)) {
+        return false;
+    }
+    const prevSel = prev.selectionState;
+    const nextSel = next.selectionState;
+    if (prevSel === nextSel) {
+        return true;
+    }
+    if (!prevSel || !nextSel) {
+        return false;
+    }
+    return (
+        prevSel.isMember === nextSel.isMember &&
+        prevSel.isGroupStart === nextSel.isGroupStart &&
+        prevSel.isGroupEnd === nextSel.isGroupEnd
+    );
+}
+
+const SideSentence = React.memo(SideSentenceBase, areSideSentencePropsEqual);
 
 export default SideSentence;

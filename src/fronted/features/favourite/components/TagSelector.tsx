@@ -1,5 +1,3 @@
-'use client';
-
 import * as React from 'react';
 import { Button } from '@/fronted/components/ui/button';
 import {
@@ -11,7 +9,8 @@ import useSWR from 'swr';
 import type { Tag } from '@/common/contracts/tag';
 import { CornerDownLeft, Plus, Search, Tag as TagIcon, X } from 'lucide-react';
 import { cn } from '@/fronted/lib/utils';
-import { Dialog, DialogContent } from '@/fronted/components/ui/dialog';
+import { Input } from '@/fronted/components/ui/input';
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/fronted/components/ui/dialog';
 import { Badge } from '@/fronted/components/ui/badge';
 import useFavouriteClip from '@/fronted/features/favourite/favouriteStore';
 import { apiPath, swrApiMutate } from '@/fronted/lib/swr-util';
@@ -23,7 +22,6 @@ export default function TagSelector() {
     const playInfo = useFavouriteClip((state) => state.playInfo);
     const {
         data: clipTags,
-        mutate: clipTagMutate
     } = useSWR(playInfo ? [apiPath('favorite-clips/query-clip-tags'), playInfo.video.key] : null, ([_, key]) => favouriteApi.queryClipTags(key), {
         fallbackData: []
     });
@@ -62,7 +60,6 @@ export default function TagSelector() {
     const handleRenameTag = async (id: number, newName: string) => {
         await favouriteApi.updateTag({ id, name: newName });
         await swrApiMutate('favorite-clips/query-clip-tags');
-        await clipTagMutate();
         setRenameDialogOpen(false);
     };
 
@@ -93,7 +90,6 @@ export default function TagSelector() {
                                 key: key,
                                 tagId: tag.id
                             });
-                            await clipTagMutate();
                             await swrApiMutate('favorite-clips/query-clip-tags');
                             await swrApiMutate('favorite-clips/search');
                         }}
@@ -129,8 +125,9 @@ export default function TagSelector() {
 
             {/* 重命名标签对话框 */}
             <Dialog open={renameDialogOpen} onOpenChange={setRenameDialogOpen}>
-                <DialogContent className="sm:max-w-[360px] rounded-xl p-5">
+                <DialogContent className="sm:max-w-[360px]" aria-describedby={undefined}>
                     <RenameTagForm
+                        key={tagToRename?.id}
                         tag={tagToRename}
                         onRename={handleRenameTag}
                         onClose={() => setRenameDialogOpen(false)}
@@ -276,6 +273,7 @@ function TagPickerList({
     );
 }
 
+/** 编辑所选标签的名称，提交时去除首尾空白并忽略空名称。 */
 function RenameTagForm({
     tag,
     onRename,
@@ -308,24 +306,24 @@ function RenameTagForm({
 
     return (
         <form onSubmit={handleSubmit} className="flex flex-col space-y-4">
-            <h3 className="text-sm font-semibold text-foreground">{t('renameTag')}</h3>
-            <input
+            <DialogTitle>{t('renameTag')}</DialogTitle>
+            <Input
+                aria-label={t('newTagName')}
                 type="text"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                className="w-full px-3 py-1.5 text-sm bg-background border border-border/80 rounded-lg focus:outline-none focus:ring-1 focus:ring-primary"
                 placeholder={t('newTagName')}
                 ref={inputRef}
                 required
             />
-            <div className="flex justify-end gap-2">
-                <Button type="button" size="sm" variant="ghost" onClick={onClose} className="rounded-lg text-xs">
+            <DialogFooter>
+                <Button type="button" size="sm" variant="ghost" onClick={onClose}>
                     {t('cancel')}
                 </Button>
-                <Button type="submit" size="sm" className="rounded-lg text-xs">
+                <Button type="submit" size="sm">
                     {t('confirm')}
                 </Button>
-            </div>
+            </DialogFooter>
         </form>
     );
 }

@@ -37,11 +37,28 @@ export default interface FileSystemGateway {
     getFileSize(filePath: string): Promise<number>;
 
     /**
+     * 获取普通文件最后修改时间戳。
+     *
+     * 路径不存在或不是普通文件时直接抛错，不用默认值掩盖异常。
+     *
+     * @param filePath 文件绝对路径。
+     * @returns 最后修改时间戳，单位为毫秒。
+     */
+    getFileMtimeMs(filePath: string): Promise<number>;
+
+    /**
      * 读取文本文件，并自动识别常见字符编码。
      * @param filePath 文件绝对路径。
      * @returns 文件文本内容。
      */
     readTextFile(filePath: string): Promise<string>;
+
+    /**
+     * 直接按 UTF-8 编码读取文本文件（跳过编码探测），适用于已知固定为 UTF-8 的元数据文件。
+     * @param filePath 文件绝对路径。
+     * @returns UTF-8 解码后的文本内容。
+     */
+    readUtf8File(filePath: string): Promise<string>;
 
     /**
      * 读取文件的原始字节内容。

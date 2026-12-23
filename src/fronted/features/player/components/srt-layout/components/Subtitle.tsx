@@ -1,38 +1,49 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Virtuoso } from 'react-virtuoso';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { Virtuoso, type SizeFunction } from 'react-virtuoso';
 import { shallow } from 'zustand/shallow';
 import { twJoin } from 'tailwind-merge';
-import { useTranslation as useI18nTranslation } from 'react-i18next';
 import SideSentence from '../SideSentence';
+import { usePlayer } from '@/fronted/features/player/playerStore';
 import { usePlayerState } from '@/fronted/features/player/playerState';
-import { usePlayerUi } from '@/fronted/features/player/playerUiStore';
-import { isSidebarHiddenByEnglish } from '@/fronted/features/player/components/sidePanelVisibility';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
 import useLayout from '@/fronted/hooks/useLayout';
 import { cn } from '@/fronted/lib/utils';
 import useSubtitleScroll, { useSubtitleScrollState } from '@/fronted/features/player/hooks/useSubtitleScroll';
 import { useSideTranslationHold } from '@/fronted/features/player/hooks/useSideTranslationHold';
-import { PLAYER_SIDEBAR_SCROLLER_TESTID } from '@/fronted/features/player/dev/scrollWriteLog';
+import { captureBefore } from '@/fronted/features/player/hooks/sidebarAnchorProbe';
+import {
+    PLAYER_SIDEBAR_SCROLLER_TESTID,
+    recordScrollRequest,
+} from '@/fronted/features/player/dev/scrollWriteLog';
 import useBoundary from '@/fronted/features/player/hooks/useBoundary';
 import type { Sentence } from '@/common/types/SentenceC';
 
+const VirtuosoHeader = () => <div className={cn('h-0.5')} />;
+const VirtuosoFooter = () => <div className="h-52" />;
+const VIRTUOSO_COMPONENTS = {
+    Header: VirtuosoHeader,
+    Footer: VirtuosoFooter,
+};
+
+/** 用未缩放的布局尺寸建立行高索引，避免小窗下按行定位时再次计入缩放比例。 */
+const measureItemSize: SizeFunction = (element, field) => element[field];
+
+/** 生成稳定的 Virtuoso 行键，避免增量追加/头插时复用错位节点。 */
+const computeVirtuosoItemKey = (_index: number, item: Sentence) => `${item.fileHash}-${item.index}`;
+
+/** 渲染可跟随播放进度滚动的字幕列表，展开控制面板时隐藏滚动条。 */
 export default function Subtitle() {
     const showSideBar = useLayout((state) => state.showSideBar);
-    const showEn = usePlayerUi((state) => state.showEn);
-    const syncSide = usePlayerUi((state) => state.syncSide);
-    const showSideTranslation = usePlayerUi((state) => state.showSideTranslation);
-    const changeShowSideTranslation = usePlayerUi((state) => state.changeShowSideTranslation);
-    const { t } = useI18nTranslation('player');
-    // 「随英文字幕隐藏」把侧栏收起时，卡片文案是 opacity-0，chip 是这块空白唯一的解释
-    const sidebarHiddenByEnglish = isSidebarHiddenByEnglish(syncSide, showEn);
-    const { currentSentence, subtitle, singleRepeat, hoverRepeat, virtualGroup } = usePlayerState((s) => ({
+    const { currentSentence, subtitle, singleRepeat, hoverRepeat, sentenceLoop, loopPassThrough, virtualGroup } = usePlayerState((s) => ({
         currentSentence: s.currentSentence,
         subtitle: s.sentences,
         singleRepeat: s.singleRepeat,
         hoverRepeat: s.hoverRepeat,
+        sentenceLoop: s.sentenceLoop,
+        loopPassThrough: s.loopPassThrough,
         virtualGroup: s.virtualGroup,
     }), shallow);
-    const { setBoundaryRef } = useBoundary();
+    const { setBoundaryRef, viewportShortfall } = useBoundary();
 
     const scrollerRef = useRef<HTMLElement | Window | null>(null);
     /** 卸载当前滚动容器上用户输入监听的函数；容器（重）挂载时先卸载旧监听 */
@@ -56,27 +67,105 @@ export default function Subtitle() {
         syncIntoView: s.syncIntoView,
     }), shallow);
 
-    const currentListPosition = useMemo(() => {
-        if (!currentSentence || subtitle.length === 0) {
-            return -1;
-        }
-        return subtitle.findIndex(
-            (item) => item.index === currentSentence.index && item.fileHash === currentSentence.fileHash
-        );
-    }, [currentSentence, subtitle]);
+    const subtitleSessionKey = subtitle.length > 0 ? subtitle[0].fileHash : null;
+    const currentSentenceKey = currentSentence
+        ? `${currentSentence.fileHash}:${currentSentence.index}`
+        : null;
+    const pendingPrependRef = useRef<{ sessionKey: string; newAnchorPos: number; offset: number } | null>(null);
 
-    useEffect(() => {
-        if (currentListPosition < 0) {
-            return;
-        }
-        syncIntoView(currentListPosition);
-    }, [currentListPosition, syncIntoView]);
-
-    // 字幕列表整体换掉（换视频/重新加载）时清掉「上次同步下标」的去重记忆：
-    // 新列表里同一下标代表的是另一句，必须允许重新同步一次。
+    // 仅在切换字幕会话/清空列表时重置去重记忆：同会话增量合并不清空 lastSyncIndex。
     useEffect(() => {
         useSubtitleScroll.getState().resetSyncDedupe();
-    }, [subtitle]);
+    }, [subtitleSessionKey]);
+
+    // 仅在当前句身份或字幕会话变化时执行切句跟随；同会话增量头插引起的下标顺移不触发切句滚动。
+    useEffect(() => {
+        const { currentSentence: latestCurrent, sentences: latestSentences } = usePlayer.getState();
+        if (!latestCurrent || latestSentences.length === 0) {
+            return;
+        }
+        const pos = latestSentences.findIndex(
+            (item) => item.index === latestCurrent.index && item.fileHash === latestCurrent.fileHash
+        );
+        if (pos < 0) {
+            return;
+        }
+        syncIntoView(pos);
+    }, [currentSentenceKey, subtitleSessionKey, syncIntoView]);
+
+    // 同步订阅 store 变化（早于 React 重渲染）：同会话增量合并前采样可视区首行锚点并平移滚动记忆。
+    useEffect(() => {
+        return usePlayer.subscribe((state, prevState) => {
+            if (
+                state.sentences === prevState.sentences
+                || prevState.sentences.length === 0
+                || state.sentences.length <= prevState.sentences.length
+                || prevState.sentences[0].fileHash !== state.sentences[0].fileHash
+            ) {
+                return;
+            }
+
+            const sessionKey = state.sentences[0].fileHash;
+            let hasAnchorPrepend = false;
+            const scroller = scrollerRef.current;
+            if (scroller instanceof HTMLElement) {
+                const before = captureBefore(scroller);
+                if (before) {
+                    const oldAnchorPos = prevState.sentences.findIndex((item) => item.index === before.anchor.index);
+                    const newAnchorPos = state.sentences.findIndex((item) => item.index === before.anchor.index);
+                    if (oldAnchorPos >= 0 && newAnchorPos > oldAnchorPos) {
+                        const paddingTop = parseFloat(window.getComputedStyle(scroller).paddingTop) || 0;
+                        pendingPrependRef.current = {
+                            sessionKey,
+                            newAnchorPos,
+                            offset: -(before.anchor.top - paddingTop),
+                        };
+                        hasAnchorPrepend = true;
+                    }
+                }
+            }
+
+            let shift: { from: number; to: number } | undefined;
+            if (
+                prevState.currentSentence
+                && state.currentSentence
+                && prevState.currentSentence.fileHash === state.currentSentence.fileHash
+                && prevState.currentSentence.index === state.currentSentence.index
+            ) {
+                const targetIndex = state.currentSentence.index;
+                const oldCurPos = prevState.sentences.findIndex((item) => item.index === targetIndex);
+                const newCurPos = state.sentences.findIndex((item) => item.index === targetIndex);
+                if (oldCurPos >= 0 && newCurPos >= 0 && newCurPos !== oldCurPos) {
+                    shift = { from: oldCurPos, to: newCurPos };
+                }
+            }
+
+            if (hasAnchorPrepend || shift) {
+                useSubtitleScroll.getState().beginPrependCompensation(shift);
+            }
+        });
+    }, []);
+
+    // 在 Virtuoso 完成新列表挂载后、浏览器绘制前将原锚点行立即钉回原可视位置。
+    useLayoutEffect(() => {
+        const pending = pendingPrependRef.current;
+        pendingPrependRef.current = null;
+        if (!pending || pending.sessionKey !== subtitleSessionKey || pending.newAnchorPos >= subtitle.length) {
+            return;
+        }
+        const virtuoso = useSubtitleScroll.getState().internal.virtuoso;
+        if (!virtuoso) {
+            return;
+        }
+        useSubtitleScroll.getState().refreshPrependGuard();
+        recordScrollRequest('subtitle-scroll:prepend-hold');
+        virtuoso.scrollToIndex({
+            index: pending.newAnchorPos,
+            align: 'start',
+            offset: pending.offset,
+            behavior: 'auto',
+        });
+    }, [subtitle, subtitleSessionKey]);
 
     // 「侧栏译文」切换后保持阅读位置：行高变化会让整个列表位移，这里把用户正在读的那一行钉回原处。
     // 具体策略（等布局稳定 → 逐轮逼近 → 收敛/放弃）在 useSideTranslationHold 里，
@@ -140,13 +229,14 @@ export default function Subtitle() {
 
         if (normalizedEnd !== normalizedStart) {
             selectionRangeRef.current = { startPos: normalizedStart, endPos: normalizedEnd };
-            const selectedSentences = subtitle.slice(normalizedStart, normalizedEnd + 1);
+            const latestSubtitle = usePlayer.getState().sentences;
+            const selectedSentences = latestSubtitle.slice(normalizedStart, normalizedEnd + 1);
             playerActions.setVirtualGroupBySentences(selectedSentences);
         } else {
             selectionRangeRef.current = null;
             playerActions.clearVirtualGroup();
         }
-    }, [subtitle]);
+    }, []);
 
     const finalizeSelection = useCallback(() => {
         const state = dragStateRef.current;
@@ -227,7 +317,20 @@ export default function Subtitle() {
         }
         // 稳定标识：滚动容器是自动化用例进入滚动世界的唯一入口
         scroller.setAttribute('data-testid', PLAYER_SIDEBAR_SCROLLER_TESTID);
+        let hideTimer: number | undefined;
+        /** 移除手动滚动标记，鼠标仍在字幕区域时由悬停样式保持可见。 */
+        const hideThumb = () => {
+            scroller.removeAttribute('data-manual-scroll');
+        };
+        /** 只响应用户输入，避免自动跟读产生的滚动事件反复点亮滑块。 */
+        const revealThumb = () => {
+            scroller.setAttribute('data-manual-scroll', '');
+            window.clearTimeout(hideTimer);
+            hideTimer = window.setTimeout(hideThumb, 800);
+        };
+        /** 用户手动浏览字幕时显示滑块并中断正在进行的自动跟读。 */
         const interruptAutoScroll = () => {
+            revealThumb();
             useSubtitleScroll.getState().onUserInterrupt();
         };
         const handlePointerDown = (e: PointerEvent) => {
@@ -241,10 +344,14 @@ export default function Subtitle() {
                 interruptAutoScroll();
             }
         };
+        scroller.addEventListener('touchmove', revealThumb, { passive: true });
         scroller.addEventListener('wheel', interruptAutoScroll, { passive: true });
         scroller.addEventListener('pointerdown', handlePointerDown);
         scroller.addEventListener('keydown', handleKeyDown);
         detachUserInputRef.current = () => {
+            window.clearTimeout(hideTimer);
+            hideThumb();
+            scroller.removeEventListener('touchmove', revealThumb);
             scroller.removeEventListener('wheel', interruptAutoScroll);
             scroller.removeEventListener('pointerdown', handlePointerDown);
             scroller.removeEventListener('keydown', handleKeyDown);
@@ -278,11 +385,9 @@ export default function Subtitle() {
             >
                 <SideSentence
                     sentence={item}
-                    onClick={() => {
-                        // handled via drag finalize logic
-                    }}
                     isCurrent={isCurrent}
-                    isRepeat={singleRepeat || hoverRepeat}
+                    isRepeat={singleRepeat || hoverRepeat || sentenceLoop !== null}
+                    isPassThrough={loopPassThrough}
                     selectionState={
                         isSelected
                             ? {
@@ -292,11 +397,13 @@ export default function Subtitle() {
                             }
                             : undefined
                     }
-                    ref={(ref) => {
-                        if (isCurrent) {
-                            updateCurrentRef(ref, listPosition);
-                        }
-                    }}
+                    ref={
+                        isCurrent
+                            ? (ref) => {
+                                updateCurrentRef(ref, listPosition);
+                            }
+                            : undefined
+                    }
                 />
             </div>
         );
@@ -307,6 +414,8 @@ export default function Subtitle() {
         handleMouseUp,
         singleRepeat,
         hoverRepeat,
+        sentenceLoop,
+        loopPassThrough,
         updateCurrentRef,
         virtualGroupMeta,
     ]);
@@ -317,42 +426,21 @@ export default function Subtitle() {
                 <Virtuoso
                     onScroll={onScrolling}
                     scrollerRef={handleScrollerRef}
-                    increaseViewportBy={200}
+                    increaseViewportBy={{ top: 200, bottom: 200 + viewportShortfall }}
                     minOverscanItemCount={{ top: 3, bottom: 6 }}
                     defaultItemHeight={55}
+                    itemSize={measureItemSize}
                     ref={setVirtuoso}
                     className={twJoin(
                         'h-full w-full overflow-y-auto text-stone-600 dark:text-neutral-200 py-2',
-                        'scrollbar-thin scrollbar-thumb-rounded-full',
-                        'scrollbar-thumb-stone-300/60 dark:scrollbar-thumb-neutral-700/60 hover:scrollbar-thumb-stone-400 dark:hover:scrollbar-thumb-neutral-500',
-                        showSideBar && 'scrollbar-none'
+                        showSideBar ? 'scrollbar-none' : 'subtitle-scrollbar'
                     )}
                     data={subtitle}
+                    computeItemKey={computeVirtuosoItemKey}
                     rangeChanged={handleRangeChanged}
                     itemContent={renderItem}
-                    components={{
-                        Footer: () => <div className="h-52" />,
-                        Header: () => <div className={cn('h-0.5')} />,
-                    }}
+                    components={VIRTUOSO_COMPONENTS}
                 />
-
-                {/* 侧栏译文被关掉后就地提示并给回开按钮。
-                    放在 Virtuoso 之外（absolute，不设 Header/Footer）：既不占列表行高，
-                    也不会随句子卡片一起淡出——侧栏被收起时它必须还在，否则用户看不出发生了什么。 */}
-                {!showSideTranslation && (
-                    <div className="absolute right-2 top-2 z-10 pointer-events-none">
-                        <button
-                            type="button"
-                            onClick={() => changeShowSideTranslation()}
-                            title={sidebarHiddenByEnglish ? t('controlBox.sidebarHiddenNow') : undefined}
-                            className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-muted/80 px-2 py-0.5 text-[10px] leading-tight text-muted-foreground backdrop-blur transition-colors hover:text-foreground"
-                        >
-                            <span>{t('controlBox.sideTranslationHiddenChip')}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-medium">{t('controlBox.sideTranslationShowAction')}</span>
-                        </button>
-                    </div>
-                )}
             </div>
         );
     };

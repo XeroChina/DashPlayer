@@ -1,9 +1,18 @@
 import React, { useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import useSWR from 'swr';
+import {
+  CirclePause,
+  Headphones,
+  Maximize2,
+  Minimize2,
+  Moon,
+  Repeat1,
+  SkipForward,
+  SquareDashedBottom,
+} from 'lucide-react';
 import { swrMutate, SWR_KEY } from '@/fronted/lib/swr-util';
 import { cn } from '@/fronted/lib/utils';
-import { Card, CardContent, CardHeader, CardTitle } from '@/fronted/components/ui/card';
 import { usePlayerUi } from '@/fronted/features/player/playerUiStore';
 import { usePlayer } from '@/fronted/features/player/playerStore';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
@@ -13,8 +22,6 @@ import useSetting from '@/fronted/features/settings/settingsStore';
 import type { RuntimeSettingKey } from '@/common/contracts/runtime-settings';
 import AutoClipButton from './AutoClipButton';
 import ClearAdjustButton from './ClearAdjustButton';
-import DubbingExportButton from '@/fronted/features/player/dubbing/components/DubbingExportButton';
-import RepairPlaybackButton from './RepairPlaybackButton';
 import SettingToggle from './SettingToggle';
 import TranscriptButton from './TranscriptButton';
 import WithMarkdownTooltip from '@/fronted/components/shared/common/WithMarkdownTooltip';
@@ -31,9 +38,9 @@ import { useTranslation as useI18nTranslation } from 'react-i18next';
  */
 const TRACK_PILL_CLASS =
   'px-2.5 py-1 text-xs rounded-lg border transition-all duration-150 select-none font-medium shrink-0 whitespace-nowrap';
-const TRACK_PILL_ACTIVE_CLASS = 'bg-primary text-primary-foreground border-primary shadow-xs';
+const TRACK_PILL_ACTIVE_CLASS = 'bg-[#ffcf51] text-[#30230d] border-transparent shadow-none';
 const TRACK_PILL_IDLE_CLASS =
-  'bg-transparent text-muted-foreground border-border/60 hover:border-border hover:text-foreground hover:bg-muted/40';
+  'bg-background/85 text-foreground/70 border-border/60 hover:bg-background hover:text-foreground';
 
 /**
  * 面板里的一颗开关药丸：两行轨道/侧栏开关共用，调用方只给标签、提示与开关状态。
@@ -85,13 +92,11 @@ const getShortcut = (key: RuntimeSettingKey) => {
   return useSetting.getState().setting(key);
 };
 
-/**
- * 渲染播放器控制面板。
- *
- * 该面板聚合字幕显示、播放行为和窗口模式等控制项，
- * 并通过 i18n 文案展示标题与说明，便于快速识别面板用途。
- */
-export default function ControlBox() {
+const TILE_CLASS = 'border-transparent bg-[var(--workspace-tile)] hover:bg-[var(--workspace-hover)] hover:border-transparent shadow-none';
+const ACTION_CLASS = cn(TILE_CLASS, 'col-span-1 @[620px]:col-span-2 w-full h-9');
+
+/** 展示播放控制项，按需在卡片内为窗口拖动区留出顶部空间。 */
+export default function ControlBox({ reserveTitleBar }: { reserveTitleBar: boolean }) {
   const { t } = useI18nTranslation('player');
   const {
     showEn,
@@ -131,6 +136,9 @@ export default function ControlBox() {
   const setSetting = useSetting((s) => s.setSetting);
   const setting = useSetting((s) => s.setting);
   const autoPlayNextSetting = useSetting((s) => s.setting('player.autoPlayNext'));
+  const repeatSingleShortcut = useSetting((s) => s.setting('shortcut.repeatSingleSentence'));
+  const autoPauseShortcut = useSetting((s) => s.setting('shortcut.autoPause'));
+  const passThroughShortcut = useSetting((s) => s.setting('shortcut.passThroughNextSentence'));
 
   const { data: windowState } = useSWR(SWR_KEY.WINDOW_SIZE, playerApi.getWindowState);
 
@@ -153,28 +161,22 @@ export default function ControlBox() {
   }, [autoPlayNextSetting]);
 
   return (
-    <Card className={cn('w-full h-full flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xs')}>
-      <CardHeader className="shrink-0 px-4 pt-4 pb-3.5">
-        <CardTitle className="text-base font-semibold tracking-tight text-foreground">{t('controlBox.title')}</CardTitle>
-      </CardHeader>
-      
-      {/* 滚动区域：仅开关网格在高度不够时纵向滚动 */}
-      <CardContent
-        className={cn(
-          'w-full flex-1 min-h-0 overflow-y-auto px-4 pt-0 pb-3',
-          'scrollbar-thin scrollbar-thumb-muted-foreground/20 scrollbar-thumb-rounded scrollbar-track-transparent'
-        )}
-      >
-        <div
-          className="grid min-h-0 content-start auto-rows-min gap-2"
-          style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}
-        >
-          {/* 字幕轨道：并入网格中，在有空间时占 2 列，跟随系统主色；窄宽时整组换行而不压缩药丸 */}
+    <div
+      role="group"
+      aria-label={t('controlBox.title')}
+      className={cn(
+        '@container w-full overflow-y-auto p-4',
+        reserveTitleBar && 'pt-9',
+        'scrollbar-thin'
+      )}
+    >
+        <div className="grid min-h-0 content-start auto-rows-min gap-2 grid-cols-1 @[440px]:grid-cols-2 @[620px]:grid-cols-6 @[920px]:grid-cols-10">
+          {/* 字幕轨道：单一扁平网格内按公约数跨列（6 列占 3、10 列占 5，与侧栏 1:1 均分首行） */}
           <div
             data-testid="controlbar-track-group"
-            className="col-span-full sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-1.5 min-h-[38px]"
+            className={cn(TILE_CLASS, 'col-span-1 @[440px]:col-span-2 @[620px]:col-span-3 @[920px]:col-span-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border pl-3 pr-1.5 py-1 min-h-9')}
           >
-            <span className="text-xs font-medium text-muted-foreground select-none shrink-0 whitespace-nowrap">
+            <span className="text-xs font-medium text-foreground/80 select-none shrink-0 whitespace-nowrap">
               {t('controlBox.subtitleTracks')}
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -205,9 +207,9 @@ export default function ControlBox() {
           {/* 侧栏：译文与「随英文字幕隐藏」管的是同一块右侧字幕栏，收成一组，不再一处药丸一处开关。
               这里不再有「侧栏当前被隐藏」的说明行：它会随开关出现/消失而改变分组高度，
               整个面板网格跟着下移（主人明确不要这种跳动）；说明改由药丸 tooltip 与侧栏 chip 承担 */}
-          <div className="col-span-full sm:col-span-2 flex flex-col justify-center gap-0.5 rounded-xl border border-border/60 bg-muted/20 px-3 py-1.5 min-h-[38px]">
+          <div className={cn(TILE_CLASS, 'col-span-1 @[440px]:col-span-2 @[620px]:col-span-3 @[920px]:col-span-5 flex flex-col justify-center gap-0.5 rounded-xl border pl-3 pr-1.5 py-1 min-h-9')}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-muted-foreground select-none shrink-0 whitespace-nowrap">
+              <span className="text-xs font-medium text-foreground/80 select-none shrink-0 whitespace-nowrap">
                 {t('controlBox.sideGroupLabel')}
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -230,24 +232,39 @@ export default function ControlBox() {
           </div>
           <SettingToggle
             id="singleRepeat"
+            icon={Repeat1}
             label={t('controlBox.singleRepeat')}
             checked={singleRepeat}
             onCheckedChange={() => playerActions.setSingleRepeat(!singleRepeat)}
-            tooltipMd={t('controlBox.shortcutHint', { shortcut: getShortcut('shortcut.repeatSentence') })}
-            className="h-9 px-3 py-1 rounded-xl"
-            labelClassName="text-xs font-medium"
+            tooltipMd={
+              passThroughShortcut
+                ? t('controlBox.singleRepeatHintWithPassThrough', {
+                    shortcut: repeatSingleShortcut,
+                    passThroughShortcut,
+                  })
+                : t('controlBox.shortcutHint', { shortcut: repeatSingleShortcut })
+            }
+            className={ACTION_CLASS}
           />
           <SettingToggle
             id="autoPause"
+            icon={CirclePause}
             label={t('controlBox.autoPause')}
             checked={autoPause}
             onCheckedChange={() => playerActions.setAutoPause(!autoPause)}
-            tooltipMd={t('controlBox.autoPauseHint', { shortcut: getShortcut('shortcut.autoPause') })}
-            className="h-9 px-3 py-1 rounded-xl"
-            labelClassName="text-xs font-medium"
+            tooltipMd={
+              passThroughShortcut
+                ? t('controlBox.autoPauseHintWithPassThrough', {
+                    shortcut: autoPauseShortcut,
+                    passThroughShortcut,
+                  })
+                : t('controlBox.autoPauseHint', { shortcut: autoPauseShortcut })
+            }
+            className={ACTION_CLASS}
           />
           <SettingToggle
             id="autoPlayNext"
+            icon={SkipForward}
             label={t('controlBox.autoPlayNext')}
             checked={autoPlayNext}
             onCheckedChange={async () => {
@@ -256,22 +273,22 @@ export default function ControlBox() {
               await setSetting('player.autoPlayNext', next ? 'true' : 'false');
             }}
             tooltipMd={t('controlBox.autoPlayNextHint')}
-            className="h-9 px-3 py-1 rounded-xl"
-            labelClassName="text-xs font-medium"
+            className={ACTION_CLASS}
           />
           <SettingToggle
             id="nightMode"
+            icon={Moon}
             label={t('controlBox.nightMode')}
             checked={setting('appearance.theme') === 'dark'}
             onCheckedChange={() => {
               setSetting('appearance.theme', setting('appearance.theme') === 'dark' ? 'light' : 'dark');
             }}
             tooltipMd={t('controlBox.shortcutHint', { shortcut: getShortcut('shortcut.nextTheme') })}
-            className="h-9 px-3 py-1 rounded-xl"
-            labelClassName="text-xs font-medium"
+            className={ACTION_CLASS}
           />
           <SettingToggle
             id="fullScreen"
+            icon={windowState === 'fullscreen' ? Minimize2 : Maximize2}
             label={t('controlBox.fullScreen')}
             checked={windowState === 'fullscreen'}
             onCheckedChange={async () => {
@@ -283,11 +300,11 @@ export default function ControlBox() {
               await swrMutate(SWR_KEY.WINDOW_SIZE);
             }}
             tooltipMd={t('controlBox.fullScreenHint')}
-            className="h-9 px-3 py-1 rounded-xl"
-            labelClassName="text-xs font-medium"
+            className={ACTION_CLASS}
           />
           <SettingToggle
             id="podcstMode"
+            icon={Headphones}
             label={t('controlBox.podcastMode')}
             checked={podcstMode}
             onCheckedChange={() => {
@@ -301,29 +318,21 @@ export default function ControlBox() {
                 }
             }}
             tooltipMd={t('controlBox.podcastModeHint')}
-            className="h-9 px-3 py-1 rounded-xl"
-            labelClassName="text-xs font-medium"
+            className={ACTION_CLASS}
           />
           {/* 挡字幕排在最后：它是画面上的一次性遮挡，与上面这些「放什么内容」的开关不同类 */}
           <SettingToggle
             id="hardsubMask"
+            icon={SquareDashedBottom}
             label={t('hardsubMask.label')}
             checked={hardsubMaskOn}
             onCheckedChange={() => toggleHardsubMask()}
-            className="h-9 px-3 py-1 rounded-xl"
-            labelClassName="text-xs font-medium"
+            className={ACTION_CLASS}
           />
+          <TranscriptButton className={ACTION_CLASS} />
+          <AutoClipButton className={ACTION_CLASS} />
+          <ClearAdjustButton className={cn(ACTION_CLASS, 'rounded-xl border px-3 text-xs font-medium text-foreground/80 hover:text-foreground transition-colors')} />
         </div>
-
-        {/* 动作工具栏：自然跟随在控制项下方 */}
-        <div className="flex flex-wrap items-center gap-2 pt-2.5 pb-1">
-          <ClearAdjustButton className="h-8 rounded-lg border border-border/70 bg-muted/30 hover:bg-muted/70 px-3 text-xs font-normal text-muted-foreground hover:text-foreground transition-colors shadow-none" />
-          <RepairPlaybackButton className="h-8 rounded-lg border border-border/70 bg-muted/30 hover:bg-muted/70 px-3 text-xs font-normal text-muted-foreground hover:text-foreground transition-colors shadow-none" />
-          <TranscriptButton className="h-8 rounded-lg border border-border/70 bg-muted/30 hover:bg-muted/70 px-3 text-xs font-normal text-muted-foreground hover:text-foreground transition-colors shadow-none" />
-          <AutoClipButton className="h-8 rounded-lg border border-border/70 bg-muted/30 hover:bg-muted/70 px-3 text-xs font-normal text-muted-foreground hover:text-foreground transition-colors shadow-none" />
-          <DubbingExportButton className="h-8 rounded-lg border border-border/70 bg-muted/30 hover:bg-muted/70 px-3 text-xs font-normal text-muted-foreground hover:text-foreground transition-colors shadow-none" />
-        </div>
-      </CardContent>
-    </Card>
+    </div>
   );
 }

@@ -6,7 +6,7 @@ import type { ResourceStatusSnapshot } from '@/common/contracts/resource-status'
 import type { MigrationFailureDetail } from '@/common/contracts/migration-failure';
 import type { GpuAcceleration } from '@/common/contracts/system-info';
 import type { SubtitleResolution } from '@/common/contracts/subtitle-resolution';
-import type {OpenAIDictionaryResult} from '@/common/types/DictionaryResult';
+import type { DictionaryCard, DictionaryRequest } from '@/common/types/DictionaryResult';
 import type {SrtSentence, Sentence} from '@/common/types/SentenceC';
 import type {SentenceStruct} from '@/common/types/SentenceStruct';
 import type {WindowState} from '@/common/types/Types';
@@ -19,6 +19,9 @@ import type {
     PlaybackRepairDiscardRequest,
     PlaybackRepairStartRequest,
     PlaybackRepairStartResult,
+    RepairCacheClearResult,
+    RepairCacheSummary,
+    RepairedMediaItem,
     RepairEnqueueRequest,
     RepairEnqueueResult,
     RepairGroup,
@@ -28,14 +31,18 @@ import type {Tag} from '@/common/contracts/tag';
 import type {ClipQuery, SimpleClipQuery} from '@/common/api/dto';
 import type {ClipMeta, OssBaseMeta} from '@/common/types/clipMeta';
 import type WatchHistoryVO from '@/common/types/WatchHistoryVO';
-import type {VideoLearningClipPage} from '@/common/types/vo/VideoLearningClipVO';
+import type {
+    PruneClipsPreviewVO,
+    PruneClipsResultVO,
+    SourceVideoSummaryVO,
+    VideoLearningClipPage,
+} from '@/common/contracts/video-learning';
 import type { GlobalVideoLearningClipQueueStatusVO, VideoLearningClipStatusVO } from '@/common/types/vo/VideoLearningClipStatusVO';
 import type {
     ServiceCredentialSettingDetailVO,
     ServiceCredentialSettingSaveVO,
 } from '@/common/types/vo/service-credentials-setting-vo';
 import type { EngineSelectionSettingVO } from '@/common/types/vo/engine-selection-setting-vo';
-import type { TranscriptionEngine } from '@/common/contracts/transcription-engine';
 import type { ShortcutSettingDetailVO, ShortcutSettingSaveVO } from '@/common/types/vo/shortcut-setting-vo';
 import type { ProxySettingDetailVO, ProxySettingSaveVO } from '@/common/contracts/proxy-setting-vo';
 import type { AppearanceSettingVO } from '@/common/contracts/appearance-setting-vo';
@@ -44,6 +51,7 @@ import type {
     MobileAccessSettingDetailVO,
     MobileAccessSettingSaveVO,
 } from '@/common/contracts/mobile-access-setting-vo';
+import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
 import type { StorageUsageVO } from '@/common/contracts/storage-usage-vo';
 import type {
     RuntimeSettingSaveRequest,
@@ -182,10 +190,7 @@ interface SystemDef {
 }
 
 interface AiTransDef {
-    'ai-trans/word': {
-        params: { word: string; forceRefresh?: boolean; requestId?: string },
-        return: OpenAIDictionaryResult | null
-    };
+    'ai-trans/word': { params: DictionaryRequest, return: DictionaryCard };
     /** 更新当前字幕播放位置，后端异步处理当前批次与预取批次。 */
     'ai-trans/update-subtitle-demand': {
         params: {
@@ -208,10 +213,6 @@ interface AiTransDef {
     'ai-trans/clear-subtitle-translation-cache': { params: void, return: { deleted: number } };
     /** 清除当前词典配置的查询缓存。 */
     'ai-trans/clear-dictionary-cache': { params: void, return: { deleted: number } };
-    // 测试腾讯翻译API
-    'ai-trans/test-tencent': { params: void, return: void };
-    // 测试新的翻译流程
-    'ai-trans/test-new-flow': { params: void, return: void };
 }
 
 interface WatchHistoryDef {
@@ -283,12 +284,10 @@ interface SettingsDef {
     'settings/service-credentials/detail': { params: void, return: ServiceCredentialSettingDetailVO };
     'settings/service-credentials/save': { params: ServiceCredentialSettingSaveVO, return: void };
     'settings/service-credentials/test-openai': { params: { model: string }, return: { success: boolean, message: string } };
-    'settings/service-credentials/test-tencent': { params: void, return: { success: boolean, message: string } };
     'settings/engine-selection/detail': { params: void, return: EngineSelectionSettingVO };
     'settings/resource-fallback/detail': { params: void, return: ResourceFallbackSnapshot };
     'settings/resource-status/detail': { params: void, return: ResourceStatusSnapshot };
     'settings/engine-selection/save': { params: EngineSelectionSettingVO, return: void };
-    'settings/transcription-engine/save': { params: TranscriptionEngine, return: void };
     'migration-failure/detail': { params: void, return: MigrationFailureDetail };
     'migration-failure/retry': { params: void, return: void };
     'migration-failure/reset-and-relaunch': { params: void, return: void };
@@ -302,13 +301,8 @@ interface SettingsDef {
     'settings/proxy/save': { params: ProxySettingSaveVO, return: void };
     'settings/mobile-access/detail': { params: void, return: MobileAccessSettingDetailVO };
     'settings/mobile-access/save': { params: MobileAccessSettingSaveVO, return: void };
-}
-
-interface ParakeetModelDef {
-    'parakeet/models/status': { params: void, return: ModelInstallationStatusVO };
-    'parakeet/models/download': { params: void, return: { success: boolean; message: string } };
-    'parakeet/models/cancel-download': { params: void, return: { cancelled: boolean } };
-    'parakeet/models/delete': { params: void, return: { success: boolean; message: string } };
+    'settings/playback-modes/detail': { params: void, return: PlaybackModeConfigSnapshot };
+    'settings/playback-modes/save': { params: PlaybackModeConfigSnapshot, return: void };
 }
 
 interface WhisperCppModelDef {
@@ -345,8 +339,12 @@ interface PlaybackRepairDef {
     'repair/remove-group': { params: string, return: void };
     'repair/remove-task': { params: string, return: void };
     'repair/discard': { params: PlaybackRepairDiscardRequest, return: boolean };
-    'repair/should-probe-capability': { params: { videoCodec: string | null; audioCodec: string | null }, return: boolean };
     'repair/record-playback-evidence': { params: PlaybackEvidenceInput, return: void };
+    'repair/cache-summary': { params: void, return: RepairCacheSummary };
+    'repair/clear-cache': { params: void, return: RepairCacheClearResult };
+    'repair/check-cached-files': { params: string[], return: string[] };
+    'repair/clear-completed': { params: void, return: void };
+    'repair/list-repaired': { params: void, return: RepairedMediaItem[] };
 }
 
 interface FavoriteClipsDef {
@@ -396,6 +394,10 @@ interface VocabularyDef {
         params: { oldWord: string; word: string; translate: string },
         return: { success: boolean; error?: string }
     };
+    'vocabulary/set-mastered': {
+        params: { word: string; mastered: boolean },
+        return: { success: boolean; data?: { word: string; mastered: boolean }; error?: string }
+    };
     'vocabulary/delete': {
         params: { word: string },
         return: { success: boolean; data?: { word: string }; error?: string }
@@ -441,7 +443,37 @@ interface VideoLearningDef {
     };
     'video-learning/word-clip-stats': {
         params: void,
-        return: { success: boolean; data: Record<string, { count: number; lastAddedAt: string }> }
+        return: { success: boolean; data: Record<string, { count: number; activeCount: number; lastAddedAt: string }> }
+    };
+    'video-learning/set-disliked': {
+        params: { key: string; disliked: boolean },
+        return: { success: boolean }
+    };
+    'video-learning/source-videos': {
+        params: void,
+        return: {
+            success: boolean;
+            data: SourceVideoSummaryVO[];
+        }
+    };
+    'video-learning/delete-by-video': {
+        params: { videoName: string },
+        return: { success: boolean; deletedCount: number }
+    };
+    'video-learning/try-auto-clip-on-watch': {
+        params: { videoPath: string; srtKey: string; srtPath?: string },
+        return: {
+            triggered: boolean;
+            reason: 'started' | 'already_triggered' | 'no_pending' | 'already_in_progress';
+        }
+    };
+    'video-learning/preview-prune-clips': {
+        params: { maxClipsPerWord: number },
+        return: { success: boolean; data: PruneClipsPreviewVO }
+    };
+    'video-learning/prune-clips': {
+        params: { maxClipsPerWord: number },
+        return: { success: boolean; data: PruneClipsResultVO }
     };
 }
 
@@ -519,7 +551,6 @@ export type ApiDefinitions = ApiDefinition
     & SubtitleTimestampAdjustmentControllerDef
     & StorageDef
     & SettingsDef
-    & ParakeetModelDef
     & WhisperCppModelDef
     & PlaybackRepairDef
     & FavoriteClipsDef

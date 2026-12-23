@@ -1,11 +1,13 @@
+import { Switch } from '@/fronted/components/ui/switch';
+import useSetting from './settingsStore';
 import React from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import useSWR from 'swr';
 import toast from 'react-hot-toast';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
-import { AlertTriangle, BookA, Captions, Cloud, Eraser, HardDrive, Languages, Loader2, Settings2, Sparkles, Terminal, Volume2 } from 'lucide-react';
+import { AlertTriangle, BookA, Captions, Cloud, Download, Eraser, HardDrive, Languages, Loader2, Settings2, Sparkles, Terminal, Volume2 } from 'lucide-react';
 import SettingsPageShell from '@/fronted/features/settings/components/form/SettingsPageShell';
-import { SettingCard, SettingRow, SettingsLoadingSkeleton } from '@/fronted/features/settings/components/form';
+import { SettingCard, SettingGroup, SettingRow, SettingsLoadingSkeleton } from '@/fronted/features/settings/components/form';
 import { Button } from '@/fronted/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/fronted/components/ui/select';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
@@ -19,7 +21,10 @@ import { SETTINGS_DETAIL_SWR_OPTIONS, settingsApi } from '@/fronted/features/set
 import { useAutoSaveSettingsForm } from '@/fronted/features/settings/useAutoSaveSettingsForm';
 import { OPENAI_SUBTITLE_DEFAULT_STYLES } from '@/common/constants/openaiSubtitlePrompts';
 import type { LocalAiModelStatus } from '@/common/contracts/local-ai';
-import type { TranscriptionEngine } from '@/common/contracts/transcription-engine';
+import {
+    TRANSCRIPTION_SEGMENTATION_MODES,
+    type TranscriptionSegmentationMode,
+} from '@/common/contracts/transcript/transcript-task';
 import type { EngineSelectionSettingVO } from '@/common/types/vo/engine-selection-setting-vo';
 import type { ServiceCredentialSettingDetailVO } from '@/common/types/vo/service-credentials-setting-vo';
 import {
@@ -37,18 +42,19 @@ const GPU_ACCELERATION_LABELS: Record<'metal' | 'vulkan', string> = {
     vulkan: 'Vulkan',
 };
 
-/** 卡片头右侧的能力图标。 */
+/** 标注各资源支持的功能。 */
 interface CapabilityIcon {
     /** 图标组件。 */
     icon: React.ElementType;
     /** 能力名文案键。 */
     labelKey: string;
-    /** 是否能在下方「翻译与查词偏好」里切换（决定悬停提示文案）。 */
+    /** 是否能在下方「功能偏好」里切换（决定悬停提示文案）。 */
     configurable: boolean;
 }
 
 const CAPABILITY_TRANSLATION: CapabilityIcon = { icon: Languages, labelKey: 'resources.capability.translation', configurable: true };
 const CAPABILITY_DICTIONARY: CapabilityIcon = { icon: BookA, labelKey: 'resources.capability.dictionary', configurable: true };
+const CAPABILITY_DOWNLOAD: CapabilityIcon = { icon: Download, labelKey: 'resources.preference.downloadAgentLabel', configurable: true };
 const CAPABILITY_SENTENCE: CapabilityIcon = { icon: Sparkles, labelKey: 'resources.capability.sentence', configurable: true };
 const CAPABILITY_TRANSCRIPTION: CapabilityIcon = { icon: Captions, labelKey: 'resources.capability.transcription', configurable: false };
 const CAPABILITY_TTS: CapabilityIcon = { icon: Volume2, labelKey: 'resources.capability.tts', configurable: false };
@@ -76,12 +82,13 @@ const parseEngineValue = (value: string): { engine: string; model: string | null
 };
 
 /**
- * 服务与资源设置页。
+ * 服务与资源设置页。翻译和查词各自成组，停用词典模型时保留语境开关偏好。
  *
- * 把“服务与模型”与“功能设置”两页合并成四块：本地基础资源包（发音/字幕识别/轻量翻译三合一）、
- * 本地增强（可选）、云端服务（可选）、翻译与查词偏好。
+ * 按本地资源、云端服务与凭据、功能偏好分组，两份表单独立保存。
  */
 const ServiceResourceSetting: React.FC = () => {
+    const contextEnabled = useSetting(s => s.setting('player.dictionaryContext') === 'true');
+    const saveSetting = useSetting(s => s.setSetting);
     const { t } = useI18nTranslation('settings');
 
     const { data: settings } = useSWR(
@@ -137,11 +144,24 @@ const ServiceResourceSetting: React.FC = () => {
     const { setValue } = preferenceForm;
     const watched = useWatch({ control: preferenceForm.control });
     const subtitleEngine = watched.providers?.subtitleTranslationEngine;
-    const subtitleMode = watched.openai?.subtitleTranslationMode;
+    const styleEnabled = subtitleEngine === 'local' || subtitleEngine === 'openai';
+    // 基础翻译固定为中文，切回模型时沿用原先保存的风格。
+    const subtitleMode = subtitleEngine === 'local-mt' ? 'zh' : watched.openai?.subtitleTranslationMode;
     /** 词典补充是否走本地增强资源包 / 云端模型。 */
     const dictionaryEngine = watched.providers?.dictionaryEngine;
-    /** 整句讲解是否启用。 */
-    const sentenceLearningEnabled = watched.openai?.enableSentenceLearning === true;
+    const dictionaryEnabled = dictionaryEngine === 'local' || dictionaryEngine === 'openai';
+    /** 提示与说明共用同一格，切换到尚未安装的本地模型时按较高的文本预留空间。 */
+    const engineDescription = (description: string, local: boolean) => {
+        const unavailable = local && !localAiStatus?.models.some(model => model.ready);
+        return (
+            <span className="grid">
+                <span className={cn('col-start-1 row-start-1', unavailable && 'invisible')}>{description}</span>
+                <span className={cn('col-start-1 row-start-1 text-destructive', !unavailable && 'invisible')}>
+                    {t('resources.preference.notReadyHint')}
+                </span>
+            </span>
+        );
+    };
     /** 哪些引擎是开启的：决定缓存清理行是否展示、清理时跳过谁。 */
     const cacheTargets = {
         subtitle: subtitleEngine !== undefined && subtitleEngine !== 'none' && subtitleEngine !== 'invalid',
@@ -237,16 +257,6 @@ const ServiceResourceSetting: React.FC = () => {
         window.addEventListener('local-ai-model-download-progress', handler);
         return () => window.removeEventListener('local-ai-model-download-progress', handler);
     }, [refreshResourceStatus]);
-
-    /** 切换字幕识别方式并刷新聚合状态。 */
-    const changeTranscriptionEngine = async (engine: TranscriptionEngine) => {
-        try {
-            await settingsApi.saveTranscriptionEngine(engine);
-            await refreshResourceStatus();
-        } catch (error) {
-            toast.error(error instanceof Error ? error.message : String(error));
-        }
-    };
 
     /**
      * 清除当前配置产生的字幕翻译与查词缓存。
@@ -415,7 +425,7 @@ const ServiceResourceSetting: React.FC = () => {
         modelField: 'openai.featureModels.subtitleTranslation' | 'openai.featureModels.dictionary',
     ) => {
         const { engine, model } = parseEngineValue(value);
-        setValue(engineKey, engine as 'openai' | 'local' | 'local-mt' | 'tencent' | 'none', { shouldDirty: true });
+        setValue(engineKey, engine as 'openai' | 'local' | 'local-mt' | 'none', { shouldDirty: true });
         setValue(modelField, model ?? '', { shouldDirty: true });
     };
 
@@ -485,34 +495,29 @@ const ServiceResourceSetting: React.FC = () => {
         });
     }, [hardware, t]);
 
-    /** 云端是否处于回退中（字幕翻译或词典已落到基础资源）。 */
-    const cloudFallback = Boolean(fallbackState?.subtitleTranslation || fallbackState?.dictionary);
+    /** 仅在实际发生回退的资源上提示。 */
+    const fallbackFrom = fallbackState?.subtitleTranslation?.from;
 
     /**
-     * 卡片头右侧的能力小图标：标明这一档资源能顶哪些功能。
+     * 标明每种资源能支持的功能。
      *
-     * 当前由这一档承担的能力会点亮，其余保持喑淡；悬停弹出说明。
-     *
-     * @param items 该卡片覆盖的能力及其是否在用。
-     * @param showFallback 是否附带回退警告（仅云端卡片传 true）。
+     * @param items 该资源支持的功能，悬停可查看说明。
+     * @param showFallback 当前资源是否发生了字幕翻译回退。
      */
     const renderCapabilityIcons = (
-        items: { cap: CapabilityIcon; active: boolean }[],
+        items: CapabilityIcon[],
         showFallback = false,
     ) => (
-        <TooltipProvider delayDuration={150}>
-            <div className="flex items-center gap-1.5">
-                {items.map(({ cap, active }) => {
+        <TooltipProvider delayDuration={150} disableHoverableContent>
+            <div className="ml-auto flex shrink-0 self-start items-center gap-1.5 pt-0.5">
+                {items.map((cap) => {
                     const Icon = cap.icon;
                     const name = t(cap.labelKey);
                     return (
                         <Tooltip key={cap.labelKey}>
                             <TooltipTrigger asChild>
                                 <span className="inline-flex cursor-default items-center p-0.5">
-                                    <Icon className={cn(
-                                        'h-3.5 w-3.5 transition-colors',
-                                        active ? 'text-primary' : 'text-muted-foreground/40',
-                                    )} />
+                                    <Icon className="size-3.5 text-muted-foreground" />
                                 </span>
                             </TooltipTrigger>
                             <TooltipContent>
@@ -526,7 +531,7 @@ const ServiceResourceSetting: React.FC = () => {
                         </Tooltip>
                     );
                 })}
-                {showFallback && cloudFallback && (
+                {showFallback && (
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <span className="inline-flex cursor-default items-center p-0.5">
@@ -561,7 +566,6 @@ const ServiceResourceSetting: React.FC = () => {
             <SettingsPageShell
                 title={t('resources.title')}
                 description={t('resources.description')}
-                contentClassName="space-y-6"
             >
                 {credentialSaveStatus === 'error' && credentialSaveError && (
                     <div
@@ -580,99 +584,77 @@ const ServiceResourceSetting: React.FC = () => {
                     </div>
                 )}
 
-                {/* ① 本地基础资源包：发音 + 字幕识别 + 轻量翻译 */}
-                <SettingCard
-                    title={t('resources.pack.title')}
-                    description={t('resources.pack.description')}
-                    icon={HardDrive}
-                    headerAction={renderCapabilityIcons([
-                        { cap: CAPABILITY_TTS, active: true },
-                        { cap: CAPABILITY_TRANSCRIPTION, active: true },
-                        { cap: CAPABILITY_TRANSLATION, active: subtitleEngine === 'local-mt' },
-                    ])}
-                >
-                    <ResourcePackCard
-                        transcriptionEngine={resourceStatus.transcriptionEngine}
-                        ttsStatus={resourceStatus?.tts ?? null}
-                        transcriptionStatus={resourceStatus?.transcription ?? null}
-                        localMtStatus={resourceStatus?.localMt ?? null}
-                        onRefresh={() => { void refreshResourceStatus(); }}
-                        onChangeEngine={(engine) => { void changeTranscriptionEngine(engine); }}
-                    />
+                <SettingCard title={t('resources.localTitle')} icon={HardDrive}>
+                    <div className="grid gap-3 *:min-w-0 *:rounded-2xl *:bg-foreground/[0.04] *:p-4 @min-[560px]:*:px-5 dark:*:bg-white/[0.06]">
+                        <ResourcePackCard
+                            capabilities={renderCapabilityIcons([
+                                CAPABILITY_TTS,
+                                CAPABILITY_TRANSCRIPTION,
+                                CAPABILITY_TRANSLATION,
+                            ])}
+                            ttsStatus={resourceStatus?.tts ?? null}
+                            transcriptionStatus={resourceStatus?.transcription ?? null}
+                            localMtStatus={resourceStatus?.localMt ?? null}
+                            onRefresh={() => { void refreshResourceStatus(); }}
+                        />
+                        <LocalLlmCard
+                            capabilities={renderCapabilityIcons([
+                                CAPABILITY_TRANSLATION,
+                                CAPABILITY_DICTIONARY,
+                            ], subtitleEngine === 'local' && !!fallbackFrom && fallbackFrom === localAiStatus?.activeModelId)}
+                            status={localAiStatus}
+                            busy={localAiBusy}
+                            testingModelId={testingModelId}
+                            hardwareHint={enhanceHardwareHint}
+                            deleteLabel={t('resources.enhance.delete')}
+                            deleteConfirmTitle={t('resources.enhance.deleteConfirmTitle')}
+                            testResultsMap={testResultsMap}
+                            onUseModel={(modelId) => {
+                                const model = localAiStatus?.models.find((item) => item.modelId === modelId);
+                                if (!model) return;
+                                void runLocalAiAction(
+                                    model,
+                                    () => settingsApi.useLocalAiModel(modelId),
+                                    t('serviceCredentials.localAi.useSuccess'),
+                                );
+                            }}
+                            onTestModel={(modelId) => testLocalAiModel(modelId).catch(() => null)}
+                            onDownloadModel={(modelId) => downloadLocalAi(modelId).catch(() => null)}
+                            onCancelDownload={() => {
+                                setLocalAiBusy(true);
+                                settingsApi.cancelLocalAiDownload()
+                                    .catch((error) => toast.error(error instanceof Error ? error.message : String(error)))
+                                    .finally(() => {
+                                        setLocalAiBusy(false);
+                                        void refreshResourceStatus();
+                                    });
+                            }}
+                            onDeleteModel={(modelId) => {
+                                const model = localAiStatus?.models.find((item) => item.modelId === modelId);
+                                if (!model) return;
+                                void runLocalAiAction(
+                                    model,
+                                    () => settingsApi.deleteLocalAi(modelId),
+                                    t('serviceCredentials.localAi.deleteSuccess'),
+                                );
+                            }}
+                            onOpenFolder={(path) => openFolder(path).catch(() => null)}
+                            onCopy={(text) => copyText(text).catch(() => null)}
+                            onOpenUrl={(url) => openUrl(url).catch(() => null)}
+                        />
+                        <PiRuntimeCard capabilities={renderCapabilityIcons([CAPABILITY_DOWNLOAD, CAPABILITY_SENTENCE])} />
+                    </div>
                 </SettingCard>
 
-                {/* ② 本地增强资源包：可选的本地大模型，文案强调“在资源包基础上再提升” */}
-                <SettingCard
-                    title={t('resources.enhance.title')}
-                    description={t('resources.enhance.description')}
-                    icon={Sparkles}
-                    headerAction={renderCapabilityIcons([
-                        { cap: CAPABILITY_TRANSLATION, active: subtitleEngine === 'local' },
-                        { cap: CAPABILITY_DICTIONARY, active: dictionaryEngine === 'local' },
-                    ])}
-                >
-                    <LocalLlmCard
-                        status={localAiStatus}
-                        busy={localAiBusy}
-                        testingModelId={testingModelId}
-                        hardwareHint={enhanceHardwareHint}
-                        deleteLabel={t('resources.enhance.delete')}
-                        deleteConfirmTitle={t('resources.enhance.deleteConfirmTitle')}
-                        testResultsMap={testResultsMap}
-                        onUseModel={(modelId) => {
-                            const model = localAiStatus?.models.find((item) => item.modelId === modelId);
-                            if (!model) return;
-                            void runLocalAiAction(
-                                model,
-                                () => settingsApi.useLocalAiModel(modelId),
-                                t('serviceCredentials.localAi.useSuccess'),
-                            );
-                        }}
-                        onTestModel={(modelId) => testLocalAiModel(modelId).catch(() => null)}
-                        onDownloadModel={(modelId) => downloadLocalAi(modelId).catch(() => null)}
-                        onCancelDownload={() => {
-                            setLocalAiBusy(true);
-                            settingsApi.cancelLocalAiDownload()
-                                .catch((error) => toast.error(error instanceof Error ? error.message : String(error)))
-                                .finally(() => {
-                                    setLocalAiBusy(false);
-                                    void refreshResourceStatus();
-                                });
-                        }}
-                        onDeleteModel={(modelId) => {
-                            const model = localAiStatus?.models.find((item) => item.modelId === modelId);
-                            if (!model) return;
-                            void runLocalAiAction(
-                                model,
-                                () => settingsApi.deleteLocalAi(modelId),
-                                t('serviceCredentials.localAi.deleteSuccess'),
-                            );
-                        }}
-                        onOpenFolder={(path) => openFolder(path).catch(() => null)}
-                        onCopy={(text) => copyText(text).catch(() => null)}
-                        onOpenUrl={(url) => openUrl(url).catch(() => null)}
-                    />
-                </SettingCard>
-
-                {/* Agent 运行环境：为视频学习、视频下载等 Agent 功能提供独立运行支持 */}
-                <SettingCard
-                    title="Agent 运行环境"
-                    description="为应用内的视频学习对话、视频下载等 Agent 功能提供独立运行支持。"
-                    icon={Terminal}
-                >
-                    <PiRuntimeCard />
-                </SettingCard>
-
-                {/* ③ 云端服务：可选的云端模型与密钥 */}
                 <SettingCard
                     title={t('resources.cloud.title')}
                     description={t('resources.cloud.description')}
                     icon={Cloud}
                     headerAction={renderCapabilityIcons([
-                        { cap: CAPABILITY_TRANSLATION, active: subtitleEngine === 'openai' },
-                        { cap: CAPABILITY_DICTIONARY, active: dictionaryEngine === 'openai' },
-                        { cap: CAPABILITY_SENTENCE, active: sentenceLearningEnabled },
-                    ], true)}
+                        CAPABILITY_TRANSLATION,
+                        CAPABILITY_DICTIONARY,
+                        CAPABILITY_SENTENCE,
+                    ], subtitleEngine === 'openai' && fallbackFrom === 'openai')}
                 >
                     <OpenAiCredentialCard
                         form={credentialForm}
@@ -691,18 +673,18 @@ const ServiceResourceSetting: React.FC = () => {
                     />
                 </SettingCard>
 
-                {/* ④ 翻译与查词偏好 */}
                 <SettingCard
+                    className="service-preferences"
                     title={t('resources.preference.title')}
                     description={t('resources.preference.description')}
-                    icon={Languages}
+                    icon={Settings2}
                 >
-                    <SettingRow
-                        title={t('resources.preference.subtitleLabel')}
-                        description={t('resources.preference.subtitleDesc')}
-                        icon={Languages}
-                    >
-                        <div className="flex flex-col items-end gap-1.5">
+                    <SettingGroup label={t('resources.preference.subtitleLabel')}>
+                        <SettingRow
+                            title={t('resources.preference.subtitleLabel')}
+                            description={engineDescription(t('resources.preference.subtitleDesc'), subtitleEngine === 'local')}
+                            icon={Languages}
+                        >
                             <Select
                                 value={composeEngineValue(subtitleEngine, watched.openai?.featureModels?.subtitleTranslation)}
                                 onValueChange={(value) => applyEngineValue(
@@ -711,7 +693,7 @@ const ServiceResourceSetting: React.FC = () => {
                                     'openai.featureModels.subtitleTranslation',
                                 )}
                             >
-                                <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
+                                <SelectTrigger aria-label={t('resources.preference.subtitleLabel')} className="w-56"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     {renderCloudModels('subtitle')}
                                     {/* 存储里指向的云端模型已不在可用列表时补一个禁用项，避免下拉显示为空 */}
@@ -727,74 +709,60 @@ const ServiceResourceSetting: React.FC = () => {
                                     <SelectItem value="none">{t('resources.preference.engineNone')}</SelectItem>
                                 </SelectContent>
                             </Select>
-                            {subtitleEngine === 'local' && !(localAiStatus?.models.some((model) => model.ready) ?? false) && (
-                                <div className="text-xs text-destructive">{t('resources.preference.notReadyHint')}</div>
-                            )}
-                        </div>
-                    </SettingRow>
-
-                    {/* 翻译风格：下拉与其它行一样靠右，自定义提示词单独占满整行 */}
-                    <div className="space-y-3 p-4 transition-colors hover:bg-muted/10">
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                                <Settings2 className="h-4 w-4 shrink-0 text-muted-foreground" />
-                                <span>{t('resources.preference.styleLabel')}</span>
-                            </div>
-                            {subtitleEngine === 'local-mt' ? (
-                                <div className="text-xs text-muted-foreground">{t('resources.preference.localMtZhOnlyHint')}</div>
-                            ) : (
-                                <Select
-                                    value={watched.openai?.subtitleTranslationMode}
-                                    onValueChange={(value: 'zh' | 'simple_en' | 'custom') => {
-                                        setValue('openai.subtitleTranslationMode', value, { shouldDirty: true });
-                                    }}
-                                >
-                                    <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="zh">{t('resources.preference.styleZh')}</SelectItem>
-                                        <SelectItem value="simple_en">{t('resources.preference.styleSimpleEn')}</SelectItem>
-                                        <SelectItem value="custom">{t('resources.preference.styleCustom')}</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            )}
-                        </div>
-                        {subtitleEngine !== 'local-mt' && (
-                            <Textarea
-                                value={subtitleMode === 'custom'
-                                    ? watched.openai?.subtitleCustomStyle
-                                    : OPENAI_SUBTITLE_DEFAULT_STYLES[subtitleMode === 'simple_en' ? 'simple_en' : 'zh']}
-                                onChange={(event) => {
-                                    setValue('openai.subtitleCustomStyle', event.target.value, { shouldDirty: true });
-                                }}
-                                readOnly={subtitleMode !== 'custom'}
-                                placeholder={t('resources.preference.stylePlaceholder')}
-                                className={cn(
-                                    'min-h-[100px] w-full resize-none text-xs',
-                                    subtitleMode !== 'custom' && 'cursor-default bg-muted/40 text-muted-foreground',
-                                )}
-                            />
-                        )}
-                    </div>
-
-                    <SettingRow
-                        title={t('resources.preference.dictionaryLabel')}
-                        description={t('resources.preference.dictionaryDesc')}
-                        icon={Languages}
-                    >
-                        <div className="flex flex-col items-end gap-1.5">
+                        </SettingRow>
+                        <SettingRow aria-disabled={!styleEnabled} title={t('resources.preference.styleLabel')}>
                             <Select
-                                value={composeEngineValue(watched.providers?.dictionaryEngine, watched.openai?.featureModels?.dictionary)}
+                                disabled={!styleEnabled}
+                                value={subtitleMode}
+                                onValueChange={(value: 'zh' | 'simple_en' | 'custom') => {
+                                    setValue('openai.subtitleTranslationMode', value, { shouldDirty: true });
+                                }}
+                            >
+                                <SelectTrigger aria-label={t('resources.preference.styleLabel')} className="w-56"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="zh">{t('resources.preference.styleZh')}</SelectItem>
+                                    <SelectItem value="simple_en">{t('resources.preference.styleSimpleEn')}</SelectItem>
+                                    <SelectItem value="custom">{t('resources.preference.styleCustom')}</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </SettingRow>
+                        <Textarea
+                            disabled={!styleEnabled}
+                            aria-label={t('resources.preference.styleLabel')}
+                            value={subtitleMode === 'custom'
+                                ? watched.openai?.subtitleCustomStyle
+                                : OPENAI_SUBTITLE_DEFAULT_STYLES[subtitleMode === 'simple_en' ? 'simple_en' : 'zh']}
+                            onChange={(event) => {
+                                setValue('openai.subtitleCustomStyle', event.target.value, { shouldDirty: true });
+                            }}
+                            readOnly={subtitleMode !== 'custom'}
+                            placeholder={t('resources.preference.stylePlaceholder')}
+                            className={cn(
+                                'h-[100px] w-full resize-none text-xs',
+                                subtitleMode !== 'custom' && 'cursor-default bg-muted/40 text-muted-foreground',
+                            )}
+                        />
+                    </SettingGroup>
+
+                    <SettingGroup label={t('resources.preference.dictionaryLabel')}>
+                        <SettingRow
+                            title={t('resources.preference.dictionaryLabel')}
+                            description={engineDescription(t('resources.preference.dictionaryDesc'), dictionaryEngine === 'local')}
+                            icon={Languages}
+                        >
+                            <Select
+                                value={composeEngineValue(dictionaryEngine, watched.openai?.featureModels?.dictionary)}
                                 onValueChange={(value) => applyEngineValue(
                                     value,
                                     'providers.dictionaryEngine',
                                     'openai.featureModels.dictionary',
                                 )}
                             >
-                                <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
+                                <SelectTrigger aria-label={t('resources.preference.dictionaryLabel')} className="w-56"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     {renderCloudModels('dictionary')}
                                     {/* 存储里指向的云端模型已不在可用列表时补一个禁用项，避免下拉显示为空 */}
-                                    {watched.providers?.dictionaryEngine === 'openai'
+                                    {dictionaryEngine === 'openai'
                                         && !!watched.openai?.featureModels?.dictionary
                                         && !availableModels.includes(watched.openai.featureModels.dictionary) && (
                                         <SelectItem value={`openai:${watched.openai.featureModels.dictionary}`} disabled>
@@ -805,12 +773,30 @@ const ServiceResourceSetting: React.FC = () => {
                                     <SelectItem value="none">{t('resources.preference.engineNoSupplement')}</SelectItem>
                                 </SelectContent>
                             </Select>
-                            {watched.providers?.dictionaryEngine === 'local'
-                                && !(localAiStatus?.models.some((model) => model.ready) ?? false) && (
-                                <div className="text-xs text-destructive">{t('resources.preference.notReadyHint')}</div>
-                            )}
-                        </div>
-                    </SettingRow>
+                        </SettingRow>
+                        <SettingRow
+                            alignTop
+                            aria-disabled={!dictionaryEnabled}
+                            title={t('resources.preference.wordContext')}
+                            description={
+                                <span id="dictionary-context-description">
+                                    {t('resources.preference.wordContextDesc')}
+                                    <span className="block">{t('resources.preference.wordContextCloud')}</span>
+                                </span>
+                            }
+                        >
+                            <Switch
+                                aria-label={t('resources.preference.wordContext')}
+                                aria-describedby="dictionary-context-description"
+                                disabled={!dictionaryEnabled}
+                                checked={dictionaryEnabled && contextEnabled}
+                                onCheckedChange={checked => {
+                                    void saveSetting('player.dictionaryContext', String(checked))
+                                        .catch(error => toast.error(String(error)));
+                                }}
+                            />
+                        </SettingRow>
+                    </SettingGroup>
 
                     <SettingRow
                         title={t('resources.preference.sentenceLabel')}
@@ -841,6 +827,27 @@ const ServiceResourceSetting: React.FC = () => {
                                         {downloadAgentModel}
                                     </SelectItem>
                                 )}
+                            </SelectContent>
+                        </Select>
+                    </SettingRow>
+
+                    <SettingRow
+                        title={t('resources.preference.transcriptionSegmentationLabel')}
+                        description={t('resources.preference.transcriptionSegmentationDesc')}
+                        icon={Captions}
+                    >
+                        <Select
+                            value={watched.transcription?.segmentationMode}
+                            onValueChange={(value: TranscriptionSegmentationMode) => {
+                                if ((TRANSCRIPTION_SEGMENTATION_MODES as readonly string[]).includes(value)) {
+                                    setValue('transcription.segmentationMode', value, { shouldDirty: true });
+                                }
+                            }}
+                        >
+                            <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="standard">{t('resources.preference.transcriptionSegmentationStandard')}</SelectItem>
+                                <SelectItem value="sentence">{t('resources.preference.transcriptionSegmentationSentence')}</SelectItem>
                             </SelectContent>
                         </Select>
                     </SettingRow>

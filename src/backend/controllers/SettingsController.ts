@@ -4,10 +4,8 @@ import type { ResourceFallbackSnapshot } from '@/common/contracts/resource-fallb
 import type { ResourceStatusSnapshot } from '@/common/contracts/resource-status';
 import type SherpaTtsModelService from '@/backend/services/SherpaTtsModelService';
 import type WhisperCppModelService from '@/backend/services/WhisperCppModelService';
-import type ParakeetModelService from '@/backend/services/ParakeetModelService';
 import type LocalMtService from '@/backend/services/LocalMtService';
 import type LocalAiService from '@/backend/services/LocalAiService';
-import type TranscriptionEngineSelector from '@/backend/services/TranscriptionEngineSelector';
 import type MobileAccessService from '@/backend/services/MobileAccessService';
 import { readSystemInfo } from '@/backend/utils/systemInfo';
 import type Controller from '@/backend/controllers/Controller';
@@ -22,7 +20,6 @@ import type {
 import type { EngineSelectionSettingVO } from '@/common/types/vo/engine-selection-setting-vo';
 import type { ShortcutSettingDetailVO, ShortcutSettingSaveVO } from '@/common/types/vo/shortcut-setting-vo';
 import type { ProxySettingDetailVO, ProxySettingSaveVO } from '@/common/contracts/proxy-setting-vo';
-import type { TranscriptionEngine } from '@/common/contracts/transcription-engine';
 import type { AppearanceSettingVO } from '@/common/contracts/appearance-setting-vo';
 import type { StorageSettingVO } from '@/common/contracts/storage-setting-vo';
 import type {
@@ -33,6 +30,7 @@ import type {
     MobileAccessSettingDetailVO,
     MobileAccessSettingSaveVO,
 } from '@/common/contracts/mobile-access-setting-vo';
+import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
 
 /**
  * 设置页 IPC 控制器：只负责接收参数并委托给 SettingService。
@@ -43,10 +41,8 @@ export default class SettingsController implements Controller {
     @inject(TYPES.ResourceFallbackService) private resourceFallback!: ResourceFallbackService;
     @inject(TYPES.SherpaTtsModelService) private sherpaTtsModelService!: SherpaTtsModelService;
     @inject(TYPES.WhisperCppModelService) private whisperCppModelService!: WhisperCppModelService;
-    @inject(TYPES.ParakeetModelService) private parakeetModelService!: ParakeetModelService;
     @inject(TYPES.LocalMtService) private localMtService!: LocalMtService;
     @inject(TYPES.LocalAiService) private localAiService!: LocalAiService;
-    @inject(TYPES.TranscriptionEngineSelector) private transcriptionEngineSelector!: TranscriptionEngineSelector;
     @inject(TYPES.MobileAccessService) private mobileAccessService!: MobileAccessService;
     private logger = getMainLogger('SettingsController');
 
@@ -99,23 +95,16 @@ export default class SettingsController implements Controller {
 
     /**
      * 获取资源状态聚合快照：三项资源包、本地增强、硬件与回退状态一次拿齐。
-     *
-     * 识别方式与字幕识别模型状态必须同源：先读引擎再取对应模型的状态，
-     * 避免两次请求之间用户切换了识别方式，出现"引擎说 whisper、状态却是 sherpa"。
      */
     public async getResourceStatusDetail(): Promise<ResourceStatusSnapshot> {
-        const transcriptionEngine = this.transcriptionEngineSelector.currentEngine();
         const [tts, transcription, localMt, localAi, hardware] = await Promise.all([
             this.sherpaTtsModelService.getStatus(),
-            transcriptionEngine === 'whisper-cpp'
-                ? this.whisperCppModelService.getStatus()
-                : this.parakeetModelService.getStatus(),
+            this.whisperCppModelService.getStatus(),
             this.localMtService.getStatus(),
             this.localAiService.getStatus(),
             readSystemInfo(),
         ]);
         return {
-            transcriptionEngine,
             tts,
             transcription,
             localMt,
@@ -131,13 +120,6 @@ export default class SettingsController implements Controller {
     public async saveEngineSelection(settings: EngineSelectionSettingVO): Promise<void> {
         this.logger.info('update engine selection', { settings });
         await this.settingService.saveEngineSelection(settings);
-    }
-
-    /**
-     * 保存本地语音识别引擎设置。
-     */
-    public async saveTranscriptionEngineDetail(engine: TranscriptionEngine): Promise<void> {
-        await this.settingService.saveTranscriptionEngine(engine);
     }
 
     /**
@@ -220,23 +202,17 @@ export default class SettingsController implements Controller {
         return this.settingService.testOpenAi(request.model);
     }
 
-    public async testTencent(): Promise<{ success: boolean, message: string }> {
-        this.logger.info('testing tencent connection');
-        return this.settingService.testTencent();
-    }
-
+    /** 注册设置读写和服务检测入口。 */
     registerRoutes(): void {
         registerRoute('settings/runtime/detail', () => this.getRuntimeSettings());
         registerRoute('settings/runtime/save', (p) => this.saveRuntimeSetting(p));
         registerRoute('settings/service-credentials/detail', () => this.getServiceCredentialsDetail());
         registerRoute('settings/service-credentials/save', (p) => this.saveServiceCredentials(p));
         registerRoute('settings/service-credentials/test-openai', (p) => this.testOpenAi(p));
-        registerRoute('settings/service-credentials/test-tencent', () => this.testTencent());
         registerRoute('settings/engine-selection/detail', () => this.getEngineSelectionDetail());
         registerRoute('settings/resource-fallback/detail', () => this.getResourceFallbackDetail());
         registerRoute('settings/resource-status/detail', () => this.getResourceStatusDetail());
         registerRoute('settings/engine-selection/save', (p) => this.saveEngineSelection(p));
-        registerRoute('settings/transcription-engine/save', (p) => this.saveTranscriptionEngineDetail(p));
         registerRoute('settings/shortcuts/detail', () => this.getShortcutSettingsDetail());
         registerRoute('settings/shortcuts/save', (p) => this.saveShortcutSettings(p));
         registerRoute('settings/appearance/detail', () => this.getAppearanceSettingDetail());
@@ -247,5 +223,7 @@ export default class SettingsController implements Controller {
         registerRoute('settings/proxy/save', (p) => this.saveProxySettings(p));
         registerRoute('settings/mobile-access/detail', () => this.getMobileAccessDetail());
         registerRoute('settings/mobile-access/save', (p) => this.saveMobileAccessSettings(p));
+        registerRoute('settings/playback-modes/detail', async () => this.settingService.getPlaybackModeConfig());
+        registerRoute('settings/playback-modes/save', (p: PlaybackModeConfigSnapshot) => this.settingService.savePlaybackModeConfig(p));
     }
 }

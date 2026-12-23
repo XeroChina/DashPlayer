@@ -1,5 +1,18 @@
 import type { VideoInfo } from '@/common/types/video-info';
 import type { RepairRecipe } from '@/common/contracts/playback-repair';
+import type { RepairVideoEncoder } from '@/backend/infrastructure/media/ffmpeg/HardwareEncoderProbe';
+
+/**
+ * 整轨 PCM 的分窗均方根能量轮廓。
+ */
+export interface PcmEnergyProfile {
+    /** 对齐采样帧后的音频实际总时长（秒）。 */
+    durationSeconds: number;
+    /** 按固定时间窗顺序排列的归一化均方根能量（取值 0～1）。 */
+    energies: Float32Array;
+    /** 单个能量窗口对应的时长（秒）。 */
+    windowSeconds: number;
+}
 
 /**
  * FFmpeg 进程非零退出错误。
@@ -156,10 +169,16 @@ export interface TrimVideoArgs {
     audioCodec?: string;
     /** 输出宽度。 */
     outputWidth?: number;
+    /** 为 true 时使用 min(width,iw) 限制只降不升，防止低清源被放大浪费体积。 */
+    preventUpscale?: boolean;
+    /** 视频帧率上限（fps），对应 -fpsmax。 */
+    maxFps?: number;
     /** 视频 crf 参数。 */
     crf?: number;
     /** 音频声道。 */
     audioChannels?: number;
+    /** 音频采样率（Hz），对应 -ar。 */
+    audioSampleRate?: number;
     /** 音频码率。 */
     audioBitrate?: string;
 }
@@ -238,6 +257,14 @@ export interface RepairArgs {
     outputFile: string;
     /** 修复配方。 */
     recipe: RepairRecipe;
+    /** 源文件视频编码名，用于判断是否需要补写 `hvc1` 标签。 */
+    videoCodec?: string;
+    /** 显式映射的音轨绝对流索引；缺省时使用默认音轨策略。 */
+    audioStreamIndex?: number;
+    /** 整片重编码时采用的视频编码器；未传时由网关自动选择（硬编优先）。 */
+    videoEncoder?: RepairVideoEncoder;
+    /** 源视频是否属于 HDR（PQ/HLG），开启时执行色调映射避免画面发灰。 */
+    isHdr?: boolean;
 }
 
 /**
@@ -303,6 +330,11 @@ export default interface FfmpegGateway {
     repair(args: RepairArgs, options?: FfmpegRunOptions): Promise<void>;
 
     /**
+     * 查询当前环境偏好的修复视频编码器（硬编优先，不可用时回退 libx264）。
+     */
+    getPreferredRepairVideoEncoder(): Promise<RepairVideoEncoder>;
+
+    /**
      * 提取文本字幕；优先匹配 preferLanguage 的文本字幕轨，无匹配时取第一条。
      * 源媒体没有可转 srt 的文本字幕（如只有 PGS 图形字幕）时返回 false。
      */
@@ -319,6 +351,9 @@ export default interface FfmpegGateway {
 
     /** 从本地 PCM 文件按时间区间切出 WAV 片段；区间无可用音频数据时返回 false。 */
     slicePcmToWav(args: SlicePcmToWavArgs): Promise<boolean>;
+
+    /** 流式扫描本地 PCM 文件，返回每 100ms 窗口的均方根能量轮廓与对齐后时长。 */
+    scanPcmEnergies(pcmPath: string): Promise<PcmEnergyProfile>;
 
     /** 裁剪音频。 */
     trimAudio(args: TrimAudioArgs, options?: FfmpegRunOptions): Promise<void>;

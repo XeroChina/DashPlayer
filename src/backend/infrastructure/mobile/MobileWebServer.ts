@@ -4,7 +4,22 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Stats } from 'node:fs';
 
-import type { MobileRecentItem, MobileWatchDetail } from '@/common/contracts/mobile-web';
+import type {
+    MobileDownloadContext,
+    MobileDownloadSessionDetail,
+    MobileDownloadSessionSummary,
+    MobileOpenDownloadedVideoResult,
+    MobileRecentItem,
+    MobileStartTranscriptionResult,
+    MobileVideoTranscriptionStatus,
+    MobileVocabularyWordItem,
+    MobileWanderWordItem,
+    MobileWatchDetail,
+    MobileWordClipsDetail,
+    MobileWordMasteredResult,
+} from '@/common/contracts/mobile-web';
+import type { PiDownloadSendMessageRequest } from '@/common/contracts/pi-download';
+import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
 import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 
@@ -15,20 +30,68 @@ import { getMainLogger } from '@/backend/infrastructure/logger';
  * 字幕解析和查词逻辑塞进 HTTP 层。
  */
 export interface MobileWebDataSource {
+    /** 返回当前电脑端应用版本。 */
+    getVersion(): string;
     /** 读取最近播放列表。 */
     listRecent(): Promise<MobileRecentItem[]>;
     /** 读取一条播放详情（含字幕）。 */
     getWatchDetail(id: string): Promise<MobileWatchDetail>;
+    /** 按观看记录和电脑端设置尝试自动裁切生词片段。 */
+    tryAutoClipOnWatch(id: string): Promise<boolean>;
     /** 解析观看记录对应的视频文件绝对路径。 */
     resolveVideoFile(id: string): Promise<string>;
     /** 生成或读取观看记录的大图，返回图片文件的绝对路径。 */
     getThumbnail(id: string): Promise<string>;
+    /** 读取观看记录的最新播放位置（单位秒）。 */
+    getProgress(id: string): Promise<number>;
     /** 保存播放进度。 */
     saveProgress(id: string, position: number): Promise<void>;
     /** 查询单词释义。 */
     lookupWord(word: string): Promise<OpenAIDictionaryResult | null>;
     /** 批量翻译字幕行，返回与入参顺序一致的结果。 */
     translateTexts(texts: string[]): Promise<string[]>;
+    /** 列出可用于随机漫游的词汇列表（仅包含有效片段）。 */
+    listWanderWords(): Promise<MobileWanderWordItem[]>;
+    /** 查询指定单词的词典释义及有效学习片段列表。 */
+    getWordClips(word: string): Promise<MobileWordClipsDetail>;
+    /** 解析词汇学习片段对应的视频文件绝对路径。 */
+    resolveClipVideoFile(key: string): Promise<string>;
+    /** 生成或读取词汇学习片段的封面图文件绝对路径；可传入精确截帧秒数。 */
+    getClipThumbnail(key: string, timestamp?: number): Promise<string>;
+    /** 切换指定单词的“已熟悉”状态。 */
+    setWordMastered(word: string, mastered: boolean): Promise<MobileWordMasteredResult>;
+    /** 列出词表全部单词（含学习中与已掌握及片段数）。 */
+    listAllWords(): Promise<MobileVocabularyWordItem[]>;
+    /** 读取下载工作台就绪状态。 */
+    getDownloadContext(): Promise<MobileDownloadContext>;
+    /** 列出下载会话摘要。 */
+    listDownloadSessions(): Promise<MobileDownloadSessionSummary[]>;
+    /** 读取单个下载会话完整详情与时间线。 */
+    getDownloadSession(sessionId: string): Promise<MobileDownloadSessionDetail>;
+    /** 发起新的下载会话。 */
+    startDownload(url: string): Promise<MobileDownloadSessionDetail>;
+    /** 向指定下载会话发送追问消息或交互卡片选择。 */
+    sendDownloadMessage(
+        sessionId: string,
+        message: string,
+        choiceReply?: PiDownloadSendMessageRequest['choiceReply'],
+    ): Promise<void>;
+    /** 中止指定下载会话当前回合。 */
+    abortDownloadSession(sessionId: string): Promise<void>;
+    /** 删除指定下载会话及其历史记录。 */
+    deleteDownloadSession(sessionId: string): Promise<void>;
+    /** 将下载完成的视频卡片关联为观看记录。 */
+    openDownloadedVideo(sessionId: string, itemId: string): Promise<MobileOpenDownloadedVideoResult>;
+    /** 查询指定观看记录的字幕生成状态（可选上报当前播放位置以优先识别附近分片）。 */
+    getVideoTranscriptionStatus(id: string, currentPosition?: number): Promise<MobileVideoTranscriptionStatus>;
+    /** 为指定观看记录启动字幕生成。 */
+    startVideoTranscription(id: string, currentPosition?: number): Promise<MobileStartTranscriptionResult>;
+    /** 取消指定观看记录的字幕生成任务。 */
+    cancelVideoTranscription(id: string): Promise<{ cancelled: boolean }>;
+    /** 读取桌面端与手机端共用的播放模式预设配置。 */
+    getPlaybackModeConfig(): Promise<PlaybackModeConfigSnapshot>;
+    /** 保存播放模式预设配置到后端配置文件。 */
+    savePlaybackModeConfig(config: PlaybackModeConfigSnapshot): Promise<void>;
 }
 
 /**
@@ -294,13 +357,29 @@ export default class MobileWebServer {
     }
 
     /**
-     * 处理单个 HTTP 请求。
+     * 处理手机端请求，版本查询只允许读取。
      *
      * @param request HTTP 请求。
      * @param response HTTP 响应。
      */
     private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
         response.setHeader('X-Content-Type-Options', 'nosniff');
+
+        const origin = request.headers.origin;
+        if (typeof origin === 'string' && origin.length > 0) {
+            // 允许 Capacitor 等本地 WebView 客户端跨域访问局域网手机端接口。
+            response.setHeader('Access-Control-Allow-Origin', origin);
+            response.setHeader('Vary', 'Origin');
+            response.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+            response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
+            response.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
+        }
+
+        if (request.method === 'OPTIONS') {
+            response.writeHead(204);
+            response.end();
+            return;
+        }
 
         try {
             const url = new URL(request.url ?? '/', 'http://127.0.0.1');
@@ -311,6 +390,46 @@ export default class MobileWebServer {
                 // 这里只是兜住仍然按老规矩探测根路径的浏览器，回 204 而不是 404，免得刷错误日志。
                 response.writeHead(204);
                 response.end();
+                return;
+            }
+
+            if (pathname === '/api/version') {
+                if (request.method !== 'GET') {
+                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    return;
+                }
+                this.sendJson(response, 200, { version: this.source.getVersion() });
+                return;
+            }
+
+            if (pathname === '/api/capabilities') {
+                if (request.method !== 'GET') {
+                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    return;
+                }
+                this.sendJson(response, 200, {
+                    capabilities: ['recent', 'watch', 'vocabulary', 'download', 'transcription', 'playback-modes'],
+                });
+                return;
+            }
+
+            if (pathname === '/api/playback-modes') {
+                if (request.method === 'GET') {
+                    const config = await this.source.getPlaybackModeConfig();
+                    this.sendJson(response, 200, config);
+                    return;
+                }
+                if (request.method === 'POST') {
+                    const body = await readJsonBody(request);
+                    if (!Array.isArray(body.presets) || body.presets.length === 0) {
+                        this.sendJson(response, 400, { error: '播放模式预设列表不能为空' });
+                        return;
+                    }
+                    await this.source.savePlaybackModeConfig(body as unknown as PlaybackModeConfigSnapshot);
+                    this.sendJson(response, 200, { ok: true });
+                    return;
+                }
+                this.sendJson(response, 405, { error: '只支持 GET 或 POST' });
                 return;
             }
 
@@ -364,10 +483,240 @@ export default class MobileWebServer {
                 return;
             }
 
-            const videoMatch = /^\/api\/videos\/([^/]+)(\/stream|\/progress|\/thumb)?$/.exec(pathname);
+            if (pathname === '/api/vocabulary/words') {
+                if (request.method !== 'GET') {
+                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    return;
+                }
+                const items = await this.source.listAllWords();
+                this.sendJson(response, 200, { items });
+                return;
+            }
+
+            if (pathname === '/api/vocabulary/wander-words') {
+                if (request.method !== 'GET') {
+                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    return;
+                }
+                const items = await this.source.listWanderWords();
+                this.sendJson(response, 200, { items });
+                return;
+            }
+
+            if (pathname === '/api/vocabulary/word-clips') {
+                if (request.method !== 'GET') {
+                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    return;
+                }
+                const word = (url.searchParams.get('word') ?? '').trim();
+                if (word === '' || word.length > 64) {
+                    this.sendJson(response, 400, { error: '缺少合法的查询单词' });
+                    return;
+                }
+                const detail = await this.source.getWordClips(word);
+                this.sendJson(response, 200, detail);
+                return;
+            }
+
+            if (pathname === '/api/vocabulary/mastered') {
+                if (request.method !== 'POST') {
+                    this.sendJson(response, 405, { error: '只支持 POST' });
+                    return;
+                }
+                const body = await readJsonBody(request);
+                const word = typeof body.word === 'string' ? body.word.trim() : '';
+                if (word === '' || word.length > 64) {
+                    this.sendJson(response, 400, { error: '缺少合法的单词' });
+                    return;
+                }
+                if (typeof body.mastered !== 'boolean') {
+                    this.sendJson(response, 400, { error: 'mastered 必须是布尔值' });
+                    return;
+                }
+                const result = await this.source.setWordMastered(word, body.mastered);
+                this.sendJson(response, 200, result);
+                return;
+            }
+
+            const clipMatch = /^\/api\/vocabulary\/clips\/([^/]+)\/(stream|thumb)$/.exec(pathname);
+            if (clipMatch !== null) {
+                if (request.method !== 'GET' && request.method !== 'HEAD') {
+                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    return;
+                }
+                const clipKey = decodeURIComponent(clipMatch[1]);
+                if (clipMatch[2] === 'thumb') {
+                    const rawT = url.searchParams.get('t');
+                    let timestamp: number | undefined;
+                    if (rawT !== null && rawT !== '') {
+                        const parsed = Number(rawT);
+                        if (!Number.isFinite(parsed) || parsed < 0) {
+                            this.sendJson(response, 400, { error: '缩略图时间参数非法' });
+                            return;
+                        }
+                        timestamp = parsed;
+                    }
+                    await this.serveClipThumbnail(request, response, clipKey, timestamp);
+                } else {
+                    await this.serveVocabularyClip(request, response, clipKey);
+                }
+                return;
+            }
+
+            if (pathname === '/api/downloads/context') {
+                if (request.method !== 'GET') {
+                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    return;
+                }
+                const context = await this.source.getDownloadContext();
+                this.sendJson(response, 200, context);
+                return;
+            }
+
+            if (pathname === '/api/downloads') {
+                if (request.method === 'GET') {
+                    const items = await this.source.listDownloadSessions();
+                    this.sendJson(response, 200, { items });
+                    return;
+                }
+                if (request.method === 'POST') {
+                    const body = await readJsonBody(request);
+                    const targetUrl = typeof body.url === 'string' ? body.url.trim() : '';
+                    if (targetUrl === '' || targetUrl.length > 4096) {
+                        this.sendJson(response, 400, { error: '请输入有效的视频链接' });
+                        return;
+                    }
+                    const detail = await this.source.startDownload(targetUrl);
+                    this.sendJson(response, 200, detail);
+                    return;
+                }
+                this.sendJson(response, 405, { error: '只支持 GET 或 POST' });
+                return;
+            }
+
+            const downloadMatch = /^\/api\/downloads\/([^/]+)(\/messages|\/abort|\/open-video)?$/.exec(pathname);
+            if (downloadMatch !== null) {
+                const sessionId = downloadMatch[1];
+                const action = downloadMatch[2];
+                if (action === '/messages') {
+                    if (request.method !== 'POST') {
+                        this.sendJson(response, 405, { error: '只支持 POST' });
+                        return;
+                    }
+                    const body = await readJsonBody(request);
+                    const message = typeof body.message === 'string' ? body.message.trim() : '';
+                    if (message === '' || message.length > 8000) {
+                        this.sendJson(response, 400, { error: '消息内容不能为空或过长' });
+                        return;
+                    }
+                    let choiceReply: PiDownloadSendMessageRequest['choiceReply'];
+                    if (body.choiceReply !== undefined && body.choiceReply !== null) {
+                        if (typeof body.choiceReply !== 'object' || Array.isArray(body.choiceReply)) {
+                            this.sendJson(response, 400, { error: '选项回复格式无效' });
+                            return;
+                        }
+                        const rawReply = body.choiceReply as Record<string, unknown>;
+                        const choiceId = typeof rawReply.choiceId === 'string' ? rawReply.choiceId.trim() : '';
+                        const selectedValues = Array.isArray(rawReply.selectedValues)
+                            && rawReply.selectedValues.every((value) => typeof value === 'string')
+                            ? (rawReply.selectedValues as string[])
+                            : null;
+                        if (choiceId === '' || selectedValues === null || selectedValues.length === 0) {
+                            this.sendJson(response, 400, { error: '选项回复缺少合法标识或选项值' });
+                            return;
+                        }
+                        choiceReply = { choiceId, selectedValues };
+                    }
+                    await this.source.sendDownloadMessage(sessionId, message, choiceReply);
+                    this.sendJson(response, 200, { ok: true });
+                    return;
+                }
+                if (action === '/abort') {
+                    if (request.method !== 'POST') {
+                        this.sendJson(response, 405, { error: '只支持 POST' });
+                        return;
+                    }
+                    await this.source.abortDownloadSession(sessionId);
+                    this.sendJson(response, 200, { ok: true });
+                    return;
+                }
+                if (action === '/open-video') {
+                    if (request.method !== 'POST') {
+                        this.sendJson(response, 405, { error: '只支持 POST' });
+                        return;
+                    }
+                    const body = await readJsonBody(request);
+                    const itemId = typeof body.itemId === 'string' ? body.itemId.trim() : '';
+                    if (itemId === '') {
+                        this.sendJson(response, 400, { error: '缺少视频卡片标识' });
+                        return;
+                    }
+                    const result = await this.source.openDownloadedVideo(sessionId, itemId);
+                    this.sendJson(response, 200, result);
+                    return;
+                }
+                if (request.method === 'GET') {
+                    const detail = await this.source.getDownloadSession(sessionId);
+                    this.sendJson(response, 200, detail);
+                    return;
+                }
+                if (request.method === 'DELETE') {
+                    await this.source.deleteDownloadSession(sessionId);
+                    this.sendJson(response, 200, { ok: true });
+                    return;
+                }
+                this.sendJson(response, 405, { error: '只支持 GET 或 DELETE' });
+                return;
+            }
+
+            const videoMatch = /^\/api\/videos\/([^/]+)(\/stream|\/auto-clip|\/progress|\/thumb|\/transcription|\/transcription\/cancel)?$/.exec(pathname);
             if (videoMatch !== null) {
                 const id = videoMatch[1];
                 const action = videoMatch[2];
+                if (action === '/auto-clip') {
+                    if (request.method !== 'POST') {
+                        this.sendJson(response, 405, { error: '只支持 POST' });
+                        return;
+                    }
+                    this.sendJson(response, 200, { triggered: await this.source.tryAutoClipOnWatch(id) });
+                    return;
+                }
+                if (action === '/transcription') {
+                    if (request.method === 'GET') {
+                        const rawPos = url.searchParams.get('position');
+                        const parsedPos = rawPos !== null && rawPos.trim() !== '' ? Number(rawPos) : undefined;
+                        const currentPosition = parsedPos !== undefined && Number.isFinite(parsedPos) && parsedPos >= 0
+                            ? parsedPos
+                            : undefined;
+                        const status = await this.source.getVideoTranscriptionStatus(id, currentPosition);
+                        this.sendJson(response, 200, status);
+                        return;
+                    }
+                    if (request.method === 'POST') {
+                        const body = await readJsonBody(request);
+                        const currentPosition = body.currentPosition === undefined
+                            ? undefined
+                            : Number(body.currentPosition);
+                        if (currentPosition !== undefined && (!Number.isFinite(currentPosition) || currentPosition < 0)) {
+                            this.sendJson(response, 400, { error: '播放位置无效' });
+                            return;
+                        }
+                        const result = await this.source.startVideoTranscription(id, currentPosition);
+                        this.sendJson(response, 200, result);
+                        return;
+                    }
+                    this.sendJson(response, 405, { error: '只支持 GET 或 POST' });
+                    return;
+                }
+                if (action === '/transcription/cancel') {
+                    if (request.method !== 'POST') {
+                        this.sendJson(response, 405, { error: '只支持 POST' });
+                        return;
+                    }
+                    const result = await this.source.cancelVideoTranscription(id);
+                    this.sendJson(response, 200, result);
+                    return;
+                }
                 if (action === '/stream') {
                     if (request.method !== 'GET' && request.method !== 'HEAD') {
                         this.sendJson(response, 405, { error: '只支持 GET' });
@@ -385,8 +734,13 @@ export default class MobileWebServer {
                     return;
                 }
                 if (action === '/progress') {
+                    if (request.method === 'GET') {
+                        const position = await this.source.getProgress(id);
+                        this.sendJson(response, 200, { position });
+                        return;
+                    }
                     if (request.method !== 'POST') {
-                        this.sendJson(response, 405, { error: '只支持 POST' });
+                        this.sendJson(response, 405, { error: '只支持 GET 或 POST' });
                         return;
                     }
                     const body = await readJsonBody(request);
@@ -525,6 +879,39 @@ export default class MobileWebServer {
     }
 
     /**
+     * 输出词汇学习片段的封面图（JPEG）。
+     *
+     * @param request HTTP 请求。
+     * @param response HTTP 响应。
+     * @param key 片段唯一键。
+     * @param timestamp 可选的精确截帧时间（秒）。
+     */
+    private async serveClipThumbnail(
+        request: IncomingMessage,
+        response: ServerResponse,
+        key: string,
+        timestamp?: number,
+    ): Promise<void> {
+        const filePath = await this.source.getClipThumbnail(key, timestamp);
+        const stat = await fs.promises.stat(filePath);
+        if (!stat.isFile()) {
+            this.sendJson(response, 404, { error: '片段封面不存在' });
+            return;
+        }
+
+        response.writeHead(200, {
+            'Content-Type': 'image/jpeg',
+            'Content-Length': stat.size,
+            'Cache-Control': 'public, max-age=86400',
+        });
+        if (request.method === 'HEAD') {
+            response.end();
+            return;
+        }
+        this.pipeFile(response, filePath, undefined, undefined);
+    }
+
+    /**
      * 输出视频文件，支持 Range 请求。
      *
      * @param request HTTP 请求。
@@ -537,9 +924,42 @@ export default class MobileWebServer {
         id: string,
     ): Promise<void> {
         const filePath = await this.source.resolveVideoFile(id);
+        await this.serveMediaFile(request, response, filePath, '视频文件不存在');
+    }
+
+    /**
+     * 输出词汇学习片段视频，支持 Range 请求。
+     *
+     * @param request HTTP 请求。
+     * @param response HTTP 响应。
+     * @param key 片段唯一键。
+     */
+    private async serveVocabularyClip(
+        request: IncomingMessage,
+        response: ServerResponse,
+        key: string,
+    ): Promise<void> {
+        const filePath = await this.source.resolveClipVideoFile(key);
+        await this.serveMediaFile(request, response, filePath, '学习片段视频不存在');
+    }
+
+    /**
+     * 以支持 Range 的方式输出本地媒体文件。
+     *
+     * @param request HTTP 请求。
+     * @param response HTTP 响应。
+     * @param filePath 本地媒体文件绝对路径。
+     * @param missingMessage 文件不存在时的错误提示。
+     */
+    private async serveMediaFile(
+        request: IncomingMessage,
+        response: ServerResponse,
+        filePath: string,
+        missingMessage: string,
+    ): Promise<void> {
         const stat = await fs.promises.stat(filePath);
         if (!stat.isFile()) {
-            this.sendJson(response, 404, { error: '视频文件不存在' });
+            this.sendJson(response, 404, { error: missingMessage });
             return;
         }
 
