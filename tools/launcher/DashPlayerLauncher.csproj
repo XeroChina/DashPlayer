@@ -7,9 +7,14 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>dashplayer</AssemblyName>
-    <!-- 打成单文件、自包含，运行时无需预装 .NET -->
-    <PublishSingleFile>true</PublishSingleFile>
+    <!-- NativeAOT 自包含：把运行时静态编进 exe，运行时无需预装 .NET；
+         普通自包含单文件会把整个 .NET 运行时打包进去（约 64 MB），AOT 产物只有几 MB -->
+    <PublishAot>true</PublishAot>
     <SelfContained>true</SelfContained>
+    <!-- 关闭全球化（ICU）支持，进一步减小体积；launcher 只做路径拼接不涉及区域化 -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- 保留异常堆栈，launcher 启动失败写日志时仍可定位 -->
+    <StackTraceSupport>true</StackTraceSupport>
   </PropertyGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
