@@ -50,11 +50,11 @@ export class HardwareEncoderProbe {
      * 创建硬件编码器探测器。
      *
      * @param runner FFmpeg 子进程执行器。
-     * @param resolveFfmpegPath 解析 ffmpeg 可执行文件路径的函数。
+     * @param resolveFfmpegPath 解析当前生效 ffmpeg 可执行文件路径的函数，允许异步（需读取用户设置）。
      */
     constructor(
         private readonly runner: FfmpegProcessRunner,
-        private readonly resolveFfmpegPath: () => string,
+        private readonly resolveFfmpegPath: () => string | Promise<string>,
     ) {}
 
     /**
@@ -97,7 +97,7 @@ export class HardwareEncoderProbe {
             return 'libx264';
         }
 
-        const ffmpegPath = this.resolveFfmpegPath();
+        const ffmpegPath = await this.resolveFfmpegPath();
         for (const candidate of candidates) {
             if (this.failedEncoders.has(candidate)) {
                 continue;

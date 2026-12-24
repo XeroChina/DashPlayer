@@ -28,6 +28,20 @@ import {
 } from '@/common/contracts/playback-mode';
 import type { AppearanceSettingVO } from '@/common/contracts/appearance-setting-vo';
 import type { StorageSettingVO } from '@/common/contracts/storage-setting-vo';
+import {
+    FFMPEG_SOURCE_MODES,
+    type FfmpegEffectivePaths,
+    type FfmpegSettingDetailVO,
+    type FfmpegSettingSaveVO,
+} from '@/common/contracts/ffmpeg-setting-vo';
+import {
+    checkFfmpegExecutable,
+    detectSystemFfmpeg,
+    FFMPEG_MIN_VERSION,
+    getBundledFfmpegVersion,
+    invalidateFfmpegBinaryCache,
+    resolveFfmpegPathsForMode,
+} from '@/backend/infrastructure/media/ffmpeg/FfmpegBinaryResolver';
 import { getSubtitleDefaultStyle } from '@/common/constants/openaiSubtitlePrompts';
 import { AI_API_FORMATS } from '@/common/utils/cloud-ai-api-format';
 import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
@@ -89,6 +103,9 @@ export default interface SettingService {
     saveAppearanceSettings(settings: AppearanceSettingVO): Promise<void>;
     getStorageSettingDetail(): Promise<StorageSettingVO>;
     saveStorageSettings(settings: StorageSettingVO): Promise<void>;
+    getFfmpegSettingDetail(): Promise<FfmpegSettingDetailVO>;
+    saveFfmpegSettings(settings: FfmpegSettingSaveVO): Promise<FfmpegSettingDetailVO>;
+    detectFfmpegSettings(): Promise<FfmpegSettingDetailVO>;
     getProxySettingDetail(): Promise<ProxySettingDetailVO>;
     getPlaybackModeConfig(): PlaybackModeConfigSnapshot;
     savePlaybackModeConfig(config: PlaybackModeConfigSnapshot): Promise<void>;
@@ -756,6 +773,87 @@ export class SettingServiceImpl implements SettingService {
             }
         }
         await this.setValue('storage.path', settings.path);
+    }
+
+    /**
+     * 查询 FFmpeg 设置详情：当前保存的模式、手动路径、实际生效路径与系统检测结果。
+     */
+    public async getFfmpegSettingDetail(): Promise<FfmpegSettingDetailVO> {
+        const mode = this.requireEnumValue(this.getValue('ffmpeg.mode'), FFMPEG_SOURCE_MODES, 'ffmpeg.mode');
+        const configuredPath = this.getValue('ffmpeg.path').trim();
+
+        let effective: FfmpegEffectivePaths | null = null;
+        let effectiveError: string | null = null;
+        try {
+            const resolved = await resolveFfmpegPathsForMode(mode, configuredPath);
+            effective = {
+                ffmpegPath: resolved.ffmpegPath,
+                ffprobePath: resolved.ffprobePath,
+                source: resolved.source,
+                version: resolved.version,
+            };
+        } catch (error) {
+            effectiveError = error instanceof Error ? error.message : String(error);
+        }
+
+        const [bundledVersion, detected] = await Promise.all([
+            getBundledFfmpegVersion(),
+            detectSystemFfmpeg(),
+        ]);
+
+        let warning: string | null = null;
+        if (mode === 'auto' && effective?.source === 'bundled') {
+            warning = detected
+                ? `检测到的系统 ffmpeg 不可用：${detected.error ?? '未知原因'}，当前使用内置版本`
+                : '未检测到系统安装的 ffmpeg，当前使用内置版本';
+        }
+
+        return {
+            mode,
+            path: configuredPath,
+            minimumVersion: FFMPEG_MIN_VERSION,
+            effective,
+            effectiveError,
+            bundledVersion,
+            detected,
+            warning,
+        };
+    }
+
+    /**
+     * 保存 FFmpeg 设置。
+     *
+     * 行为说明：
+     * - custom 模式会先校验所选路径的版本、ffprobe 同目录与必需编码器，不通过时拒绝保存；
+     * - auto 模式不要求路径，运行与检测时自动探测系统 ffmpeg，不可用时回落内置版本；
+     * - 保存后清空路径解析缓存，使新的选择立即生效。
+     */
+    public async saveFfmpegSettings(settings: FfmpegSettingSaveVO): Promise<FfmpegSettingDetailVO> {
+        const mode = this.requireEnumValue(settings.mode, FFMPEG_SOURCE_MODES, 'ffmpeg.mode');
+        let nextPath = settings.path.trim();
+        if (mode === 'custom') {
+            if (nextPath.length === 0) {
+                throw new Error('请先选择 ffmpeg 可执行文件');
+            }
+            const check = await checkFfmpegExecutable(nextPath);
+            if (!check.ok) {
+                throw new Error(check.error ?? '所选 ffmpeg 不可用');
+            }
+            nextPath = check.path;
+        }
+        await this.setValue('ffmpeg.mode', mode);
+        await this.setValue('ffmpeg.path', nextPath);
+        invalidateFfmpegBinaryCache();
+        this.logger.info('update ffmpeg settings', { mode, path: nextPath });
+        return await this.getFfmpegSettingDetail();
+    }
+
+    /**
+     * 重新检测系统 ffmpeg 并返回最新详情，供设置页的「重新检测」按钮调用。
+     */
+    public async detectFfmpegSettings(): Promise<FfmpegSettingDetailVO> {
+        invalidateFfmpegBinaryCache();
+        return await this.getFfmpegSettingDetail();
     }
 
     /**

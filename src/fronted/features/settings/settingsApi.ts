@@ -5,6 +5,7 @@ import type { EngineSelectionSettingVO } from '@/common/types/vo/engine-selectio
 import type { ServiceCredentialSettingSaveVO } from '@/common/types/vo/service-credentials-setting-vo';
 import type { ShortcutSettingSaveVO } from '@/common/types/vo/shortcut-setting-vo';
 import type { MobileAccessSettingSaveVO } from '@/common/contracts/mobile-access-setting-vo';
+import type { FfmpegSettingSaveVO } from '@/common/contracts/ffmpeg-setting-vo';
 import { backendClient } from '@/fronted/infrastructure/electron/backendClient';
 import type { SWRConfiguration } from 'swr';
 
@@ -275,6 +276,35 @@ export const settingsApi = {
      * @returns 保存完成后结束。
      */
     saveStorage: (path: string) => backendClient.call('settings/storage/save', { path }),
+
+    /**
+     * 查询 FFmpeg 设置详情。
+     *
+     * @returns 当前设置、生效路径与系统检测结果。
+     */
+    getFfmpeg: () => backendClient.call('settings/ffmpeg/detail'),
+
+    /**
+     * 保存 FFmpeg 设置。
+     *
+     * @param settings 待保存的来源模式与手动路径。
+     * @returns 保存后的最新设置详情。
+     */
+    saveFfmpeg: (settings: FfmpegSettingSaveVO) => backendClient.call('settings/ffmpeg/save', settings),
+
+    /**
+     * 重新检测系统 ffmpeg。
+     *
+     * @returns 检测后的最新设置详情。
+     */
+    detectFfmpeg: () => backendClient.call('settings/ffmpeg/detect'),
+
+    /**
+     * 弹出文件选择框选择 ffmpeg 可执行文件。
+     *
+     * @returns 所选文件路径；取消时为 null。
+     */
+    selectFfmpegFile: () => backendClient.call('settings/ffmpeg/select-file'),
 
     /**
      * 从远端同步收藏片段。

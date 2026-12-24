@@ -17,6 +17,7 @@ import { ResourcePackCard } from '@/fronted/features/settings/components/Resourc
 import { LocalLlmCard } from '@/fronted/features/settings/components/LocalLlmCard';
 import { OpenAiCredentialCard } from '@/fronted/features/settings/components/OpenAiCredentialCard';
 import { PiRuntimeCard } from '@/fronted/features/settings/components/PiRuntimeCard';
+import FfmpegCard from '@/fronted/features/settings/components/FfmpegCard';
 import { SETTINGS_DETAIL_SWR_OPTIONS, settingsApi } from '@/fronted/features/settings/settingsApi';
 import { useAutoSaveSettingsForm } from '@/fronted/features/settings/useAutoSaveSettingsForm';
 import { OPENAI_SUBTITLE_DEFAULT_STYLES } from '@/common/constants/openaiSubtitlePrompts';
@@ -643,6 +644,7 @@ const ServiceResourceSetting: React.FC = () => {
                             onOpenUrl={(url) => openUrl(url).catch(() => null)}
                         />
                         <PiRuntimeCard capabilities={renderCapabilityIcons([CAPABILITY_DOWNLOAD, CAPABILITY_SENTENCE])} />
+                        <FfmpegCard />
                     </div>
                 </SettingCard>
 

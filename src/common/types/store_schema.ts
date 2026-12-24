@@ -54,6 +54,8 @@ export const SettingKeyObj = {
     'transcription.segmentationMode': 'standard',
     'storage.path': '',
     'storage.collection': 'default',
+    'ffmpeg.mode': 'auto',
+    'ffmpeg.path': '',
     'proxy.mode': 'system',
     'proxy.url': '',
     'proxy.bypass_rules': '',

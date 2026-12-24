@@ -10,7 +10,10 @@ import { DefaultFfmpegCommandBuilder, type FfmpegCommandBuilder } from '@/backen
 import { FfmpegProcessRunner } from '@/backend/infrastructure/media/ffmpeg/FfmpegProcessRunner';
 import { HardwareEncoderProbe, type RepairVideoEncoder } from '@/backend/infrastructure/media/ffmpeg/HardwareEncoderProbe';
 import { scanPcmRmsEnergies, slicePcmFileToWav } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
-import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
+import {
+    type FfmpegBinaryPaths,
+    resolveFfmpegBinaryPaths,
+} from '@/backend/infrastructure/media/ffmpeg/FfmpegBinaryResolver';
 import type { AudioTrackInfo } from '@/common/contracts/playback-repair';
 
 /**
@@ -82,6 +85,8 @@ interface FfmpegGatewayDeps {
     runner?: FfmpegProcessRunner;
     /** 硬件编码器探测器替身。 */
     hardwareEncoderProbe?: HardwareEncoderProbe;
+    /** FFmpeg 二进制路径解析器替身，默认按用户设置解析内置/系统 ffmpeg。 */
+    resolveBinaryPaths?: () => Promise<FfmpegBinaryPaths>;
 }
 
 /**
@@ -129,16 +134,18 @@ export default class FfmpegGatewayImpl implements FfmpegGateway {
     private readonly commandBuilder: FfmpegCommandBuilder;
     private readonly runner: FfmpegProcessRunner;
     private readonly hardwareEncoderProbe: HardwareEncoderProbe;
+    private readonly resolveBinaryPaths: () => Promise<FfmpegBinaryPaths>;
 
     /**
      * 构造 FFmpeg 网关。
      */
     constructor(deps: FfmpegGatewayDeps = {}) {
+        this.resolveBinaryPaths = deps.resolveBinaryPaths ?? resolveFfmpegBinaryPaths;
         this.commandBuilder = deps.commandBuilder ?? new DefaultFfmpegCommandBuilder();
         this.runner = deps.runner ?? new FfmpegProcessRunner();
         this.hardwareEncoderProbe = deps.hardwareEncoderProbe ?? new HardwareEncoderProbe(
             this.runner,
-            () => getRuntimeResourcePath('lib', 'ffmpeg'),
+            async () => (await this.resolveBinaryPaths()).ffmpegPath,
         );
     }
 
@@ -432,8 +439,9 @@ export default class FfmpegGatewayImpl implements FfmpegGateway {
      * @param filePath 媒体文件路径。
      */
     private async probe(filePath: string): Promise<FfprobeData> {
+        const { ffprobePath } = await this.resolveBinaryPaths();
         const outcome = await this.runner.run({
-            ffmpegPath: getRuntimeResourcePath('lib', 'ffprobe'),
+            ffmpegPath: ffprobePath,
             args: ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', filePath],
         });
 
@@ -492,9 +500,10 @@ export default class FfmpegGatewayImpl implements FfmpegGateway {
      */
     private async executeCommand(commandArgs: string[], options: FfmpegRunOptions): Promise<void> {
         const startedAt = Date.now();
+        const { ffmpegPath } = await this.resolveBinaryPaths();
         const runningTask = this.runner.start(
             {
-                ffmpegPath: getRuntimeResourcePath('lib', 'ffmpeg'),
+                ffmpegPath,
                 args: commandArgs,
                 inputDurationSecond: options.inputDurationSecond,
                 job: options.job,

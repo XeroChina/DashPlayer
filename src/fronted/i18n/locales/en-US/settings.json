@@ -477,6 +477,30 @@
             "verifying": "Verifying files…",
             "extracting": "Extracting and installing…"
         },
+        "ffmpeg": {
+            "title": "FFmpeg engine",
+            "description": "Media processing relies on FFmpeg. You can reuse the system-installed ffmpeg (minimum version {{minVersion}}, with ffprobe in the same folder and libx264, aac, libmp3lame encoders), or use the bundled version.",
+            "checking": "Checking FFmpeg…",
+            "current": "Active: {{source}} · {{version}}",
+            "source": {
+                "bundled": "Bundled",
+                "auto": "System (auto-detected)",
+                "custom": "Custom path"
+            },
+            "mode": {
+                "bundled": "Bundled",
+                "auto": "Auto-detect system",
+                "custom": "Custom path"
+            },
+            "choose": "Choose file",
+            "detect": "Detect again",
+            "save": "Save",
+            "saved": "FFmpeg settings saved",
+            "pathPlaceholder": "Choose the ffmpeg executable",
+            "effectivePath": "Active path",
+            "bundledVersion": "Bundled version",
+            "detectedPath": "Auto-detected"
+        },
         "pack": {
             "title": "Base resource pack",
             "description": "Pronunciation, subtitle recognition and lightweight translation — install once and use offline.",

@@ -31,6 +31,8 @@ import type {
     MobileAccessSettingSaveVO,
 } from '@/common/contracts/mobile-access-setting-vo';
 import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
+import type { FfmpegSettingDetailVO, FfmpegSettingSaveVO } from '@/common/contracts/ffmpeg-setting-vo';
+import { dialog } from 'electron';
 
 /**
  * 设置页 IPC 控制器：只负责接收参数并委托给 SettingService。
@@ -165,6 +167,40 @@ export default class SettingsController implements Controller {
     }
 
     /**
+     * 查询 FFmpeg 设置详情。
+     */
+    public async getFfmpegSettingDetail(): Promise<FfmpegSettingDetailVO> {
+        return this.settingService.getFfmpegSettingDetail();
+    }
+
+    /**
+     * 保存 FFmpeg 设置；custom 模式会先校验路径，失败时抛错拒绝保存。
+     */
+    public async saveFfmpegSettings(settings: FfmpegSettingSaveVO): Promise<FfmpegSettingDetailVO> {
+        return this.settingService.saveFfmpegSettings(settings);
+    }
+
+    /**
+     * 重新检测系统 ffmpeg 并返回最新详情。
+     */
+    public async detectFfmpegSettings(): Promise<FfmpegSettingDetailVO> {
+        return this.settingService.detectFfmpegSettings();
+    }
+
+    /**
+     * 弹出文件选择框，返回用户选择的 ffmpeg 可执行文件路径；取消时返回 null。
+     */
+    public async selectFfmpegFile(): Promise<string | null> {
+        const result = await dialog.showOpenDialog({
+            properties: ['openFile'],
+            ...(process.platform === 'win32'
+                ? { filters: [{ name: 'FFmpeg', extensions: ['exe'] }] }
+                : {}),
+        });
+        return result.filePaths[0] ?? null;
+    }
+
+    /**
      * 获取代理设置详情。
      */
     public async getProxySettingDetail(): Promise<ProxySettingDetailVO> {
@@ -219,6 +255,10 @@ export default class SettingsController implements Controller {
         registerRoute('settings/appearance/save', (p) => this.saveAppearanceSettings(p));
         registerRoute('settings/storage/detail', () => this.getStorageSettingDetail());
         registerRoute('settings/storage/save', (p) => this.saveStorageSettings(p));
+        registerRoute('settings/ffmpeg/detail', () => this.getFfmpegSettingDetail());
+        registerRoute('settings/ffmpeg/save', (p) => this.saveFfmpegSettings(p));
+        registerRoute('settings/ffmpeg/detect', () => this.detectFfmpegSettings());
+        registerRoute('settings/ffmpeg/select-file', () => this.selectFfmpegFile());
         registerRoute('settings/proxy/detail', () => this.getProxySettingDetail());
         registerRoute('settings/proxy/save', (p) => this.saveProxySettings(p));
         registerRoute('settings/mobile-access/detail', () => this.getMobileAccessDetail());

@@ -17,6 +17,16 @@ vi.mock('@/backend/infrastructure/logger', () => ({
 // 冒烟测试直接使用仓库 lib/ 下的真实二进制，路径解析与开发模式一致。
 vi.mock('@/backend/utils/runtimeEnv', () => ({
     getRuntimeResourcePath: (...segments: string[]) => path.resolve(...segments),
+    getEnvironmentConfigName: (baseName: string) => baseName,
+}));
+
+vi.mock('@/backend/infrastructure/media/ffmpeg/FfmpegBinaryResolver', () => ({
+    resolveFfmpegBinaryPaths: async () => ({
+        ffmpegPath: path.resolve('lib', 'ffmpeg'),
+        ffprobePath: path.resolve('lib', 'ffprobe'),
+        source: 'bundled',
+        version: null,
+    }),
 }));
 
 const ffmpegPath = path.resolve('lib', 'ffmpeg');

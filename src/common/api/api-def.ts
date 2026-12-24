@@ -47,6 +47,7 @@ import type { ShortcutSettingDetailVO, ShortcutSettingSaveVO } from '@/common/ty
 import type { ProxySettingDetailVO, ProxySettingSaveVO } from '@/common/contracts/proxy-setting-vo';
 import type { AppearanceSettingVO } from '@/common/contracts/appearance-setting-vo';
 import type { StorageSettingVO } from '@/common/contracts/storage-setting-vo';
+import type { FfmpegSettingDetailVO, FfmpegSettingSaveVO } from '@/common/contracts/ffmpeg-setting-vo';
 import type {
     MobileAccessSettingDetailVO,
     MobileAccessSettingSaveVO,
@@ -297,6 +298,10 @@ interface SettingsDef {
     'settings/appearance/save': { params: AppearanceSettingVO, return: void };
     'settings/storage/detail': { params: void, return: StorageSettingVO };
     'settings/storage/save': { params: StorageSettingVO, return: void };
+    'settings/ffmpeg/detail': { params: void, return: FfmpegSettingDetailVO };
+    'settings/ffmpeg/save': { params: FfmpegSettingSaveVO, return: FfmpegSettingDetailVO };
+    'settings/ffmpeg/detect': { params: void, return: FfmpegSettingDetailVO };
+    'settings/ffmpeg/select-file': { params: void, return: string | null };
     'settings/proxy/detail': { params: void, return: ProxySettingDetailVO };
     'settings/proxy/save': { params: ProxySettingSaveVO, return: void };
     'settings/mobile-access/detail': { params: void, return: MobileAccessSettingDetailVO };

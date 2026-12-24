@@ -21,6 +21,15 @@ vi.mock('@/backend/utils/runtimeEnv', () => ({
     getRuntimeResourcePath: (...parts: string[]) => (parts[1] === 'ffprobe' ? '/bin/ffprobe' : '/bin/ffmpeg'),
 }));
 
+vi.mock('@/backend/infrastructure/media/ffmpeg/FfmpegBinaryResolver', () => ({
+    resolveFfmpegBinaryPaths: async () => ({
+        ffmpegPath: '/bin/ffmpeg',
+        ffprobePath: '/bin/ffprobe',
+        source: 'bundled',
+        version: null,
+    }),
+}));
+
 /** 用真实临时文件承载输入输出路径，网关的入口校验会检查文件是否存在。 */
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ffmpeg-gateway-test-'));
 const inputFilePath = path.join(workDir, 'in.mp4');
