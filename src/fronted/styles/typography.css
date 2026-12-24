@@ -1,9 +1,6 @@
-@import "@fontsource-variable/inter/index.css";
-@import "@fontsource-variable/noto-sans-sc/index.css";
-
-/* 界面统一使用本地可变字体，字幕和学习原文保留原有系统字体。 */
+/* 界面统一使用系统字体栈，避免随包携带体积较大的可变字体；字幕和学习原文保留原有系统字体。 */
 @theme {
-    --font-sans: "Inter Variable", "Noto Sans SC Variable", system-ui, sans-serif;
+    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
     --font-reading: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
 
