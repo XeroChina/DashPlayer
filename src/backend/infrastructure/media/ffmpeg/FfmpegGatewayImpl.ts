@@ -85,7 +85,7 @@ interface FfmpegGatewayDeps {
     runner?: FfmpegProcessRunner;
     /** 硬件编码器探测器替身。 */
     hardwareEncoderProbe?: HardwareEncoderProbe;
-    /** FFmpeg 二进制路径解析器替身，默认按用户设置解析内置/系统 ffmpeg。 */
+    /** FFmpeg 二进制路径解析器替身，默认按用户设置解析系统或自定义 ffmpeg。 */
     resolveBinaryPaths?: () => Promise<FfmpegBinaryPaths>;
 }
 

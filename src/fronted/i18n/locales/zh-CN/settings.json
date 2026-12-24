@@ -479,16 +479,15 @@
         },
         "ffmpeg": {
             "title": "FFmpeg 引擎",
-            "description": "媒体处理依赖 FFmpeg。可复用系统已安装的 ffmpeg（最低版本 {{minVersion}}，需与 ffprobe 同目录并包含 libx264、aac、libmp3lame 编码器），也可使用内置版本。",
+            "description": "媒体处理依赖 FFmpeg（应用不再内置）。请安装或复用系统已安装的 ffmpeg：最低版本 {{minVersion}}，需与 ffprobe 位于同一目录，并包含 libx264、aac、libmp3lame 编码器。",
             "checking": "正在检查 FFmpeg...",
             "current": "当前生效：{{source}} · {{version}}",
+            "notConfigured": "未检测到可用的 FFmpeg",
             "source": {
-                "bundled": "内置版本",
                 "auto": "系统自动检测",
                 "custom": "手动指定"
             },
             "mode": {
-                "bundled": "内置版本",
                 "auto": "自动检测系统",
                 "custom": "手动指定路径"
             },
@@ -496,9 +495,9 @@
             "detect": "重新检测",
             "save": "保存",
             "saved": "FFmpeg 设置已保存",
+            "download": "下载 FFmpeg",
             "pathPlaceholder": "请选择 ffmpeg 可执行文件",
             "effectivePath": "生效路径",
-            "bundledVersion": "内置版本",
             "detectedPath": "自动检测"
         },
         "pack": {

@@ -1,5 +1,4 @@
 import { randomUUID } from 'crypto';
-import fs from 'fs';
 import fsp from 'fs/promises';
 import path from 'path';
 import { inject, injectable } from 'inversify';
@@ -7,7 +6,7 @@ import TYPES from '@/backend/ioc/types';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 import { storeGet } from '@/backend/infrastructure/settings/store';
 import { PiRpcClient } from '@/backend/infrastructure/agent/PiRpcClient';
-import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
+import { resolveFfmpegBinaryPaths } from '@/backend/infrastructure/media/ffmpeg/FfmpegBinaryResolver';
 import {
     buildPiDownloadSystemPrompt,
     buildPiDownloadUserMessage,
@@ -161,7 +160,7 @@ export class PiDownloadServiceImpl implements PiDownloadService {
             updatedAt: now,
         };
 
-        const env = this.buildProcessEnv(agentDir, toolsDir);
+        const env = await this.buildProcessEnv(agentDir, toolsDir);
         const client = new PiRpcClient({
             executablePath,
             cwd: workspaceDir,
@@ -643,15 +642,17 @@ export class PiDownloadServiceImpl implements PiDownloadService {
     }
 
     /**
-     * 组装子进程环境变量：注入受管配置目录、共享工具与内置 ffmpeg PATH、以及大小写代理变量。
+     * 组装 Pi 子进程环境变量：注入受管配置目录、共享工具目录与已解析的 FFmpeg 所在目录，
+     * 并同步代理相关变量（大小写各一份）。
+     *
+     * @param agentDir 隔离的 Pi Agent 配置目录。
+     * @param toolsDir 下载会话共享工具目录，放在 PATH 最前面。
+     * @returns 传给子进程的环境变量；未找到可用 FFmpeg 时抛出带下载指引的错误，避免静默执行失败。
      */
-    private buildProcessEnv(agentDir: string, toolsDir: string): NodeJS.ProcessEnv {
+    private async buildProcessEnv(agentDir: string, toolsDir: string): Promise<NodeJS.ProcessEnv> {
         const existingPath = process.env.PATH ?? '';
-        const bundledLibDir = getRuntimeResourcePath('lib');
-        const pathEntries = [toolsDir];
-        if (fs.existsSync(bundledLibDir)) {
-            pathEntries.push(bundledLibDir);
-        }
+        const { ffmpegPath } = await resolveFfmpegBinaryPaths();
+        const pathEntries = [toolsDir, path.dirname(ffmpegPath)];
         pathEntries.push(...existingPath.split(path.delimiter).filter((item) => item.length > 0));
         const mergedPath = Array.from(new Set(pathEntries)).join(path.delimiter);
 

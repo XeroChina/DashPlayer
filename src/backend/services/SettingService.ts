@@ -37,9 +37,10 @@ import {
 import {
     checkFfmpegExecutable,
     detectSystemFfmpeg,
+    FFMPEG_DOWNLOAD_URL,
     FFMPEG_MIN_VERSION,
-    getBundledFfmpegVersion,
     invalidateFfmpegBinaryCache,
+    normalizeStoredFfmpegMode,
     resolveFfmpegPathsForMode,
 } from '@/backend/infrastructure/media/ffmpeg/FfmpegBinaryResolver';
 import { getSubtitleDefaultStyle } from '@/common/constants/openaiSubtitlePrompts';
@@ -779,7 +780,7 @@ export class SettingServiceImpl implements SettingService {
      * 查询 FFmpeg 设置详情：当前保存的模式、手动路径、实际生效路径与系统检测结果。
      */
     public async getFfmpegSettingDetail(): Promise<FfmpegSettingDetailVO> {
-        const mode = this.requireEnumValue(this.getValue('ffmpeg.mode'), FFMPEG_SOURCE_MODES, 'ffmpeg.mode');
+        const mode = normalizeStoredFfmpegMode(this.getValue('ffmpeg.mode'));
         const configuredPath = this.getValue('ffmpeg.path').trim();
 
         let effective: FfmpegEffectivePaths | null = null;
@@ -796,27 +797,15 @@ export class SettingServiceImpl implements SettingService {
             effectiveError = error instanceof Error ? error.message : String(error);
         }
 
-        const [bundledVersion, detected] = await Promise.all([
-            getBundledFfmpegVersion(),
-            detectSystemFfmpeg(),
-        ]);
-
-        let warning: string | null = null;
-        if (mode === 'auto' && effective?.source === 'bundled') {
-            warning = detected
-                ? `检测到的系统 ffmpeg 不可用：${detected.error ?? '未知原因'}，当前使用内置版本`
-                : '未检测到系统安装的 ffmpeg，当前使用内置版本';
-        }
-
+        const detected = await detectSystemFfmpeg();
         return {
             mode,
             path: configuredPath,
             minimumVersion: FFMPEG_MIN_VERSION,
             effective,
             effectiveError,
-            bundledVersion,
             detected,
-            warning,
+            downloadUrl: FFMPEG_DOWNLOAD_URL,
         };
     }
 
@@ -825,7 +814,7 @@ export class SettingServiceImpl implements SettingService {
      *
      * 行为说明：
      * - custom 模式会先校验所选路径的版本、ffprobe 同目录与必需编码器，不通过时拒绝保存；
-     * - auto 模式不要求路径，运行与检测时自动探测系统 ffmpeg，不可用时回落内置版本；
+     * - auto 模式不要求路径，运行与检测时自动探测系统 ffmpeg，未安装时由使用时显式报错并给出下载指引；
      * - 保存后清空路径解析缓存，使新的选择立即生效。
      */
     public async saveFfmpegSettings(settings: FfmpegSettingSaveVO): Promise<FfmpegSettingDetailVO> {

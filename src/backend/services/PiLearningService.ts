@@ -7,7 +7,7 @@ import TYPES from '@/backend/ioc/types';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 import { storeGet } from '@/backend/infrastructure/settings/store';
 import { PiRpcClient } from '@/backend/infrastructure/agent/PiRpcClient';
-import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
+import { resolveFfmpegBinaryPaths } from '@/backend/infrastructure/media/ffmpeg/FfmpegBinaryResolver';
 import { ensurePiLearningExtension } from '@/backend/services/learning/piLearningExtension';
 import {
     buildPiLearningSystemPrompt,
@@ -457,7 +457,7 @@ export class PiLearningServiceImpl implements PiLearningService {
         await this.evictProcessIfNeeded(session.vo.sessionId);
 
         const continueSession = await this.hasPersistedPiSessionFiles(session.piSessionsDir);
-        const env = this.buildProcessEnv(agentDir);
+        const env = await this.buildProcessEnv(agentDir);
         const sessionId = session.vo.sessionId;
         session.disposed = false;
 
@@ -676,10 +676,24 @@ export class PiLearningServiceImpl implements PiLearningService {
         return 'openai-completions';
     }
 
-    private buildProcessEnv(agentDir: string): NodeJS.ProcessEnv {
+    /**
+     * 组装 Pi 子进程环境变量：注入受管配置目录，并把已解析到的系统 FFmpeg 所在目录加入 PATH，
+     * 同时同步代理相关变量（大小写各一份）。
+     *
+     * 视频学习对话本身不强依赖 FFmpeg，未找到时仅不注入该目录，不阻断会话启动。
+     *
+     * @param agentDir 隔离的 Pi Agent 配置目录。
+     * @returns 传给子进程的环境变量。
+     */
+    private async buildProcessEnv(agentDir: string): Promise<NodeJS.ProcessEnv> {
         const existingPath = process.env.PATH ?? '';
-        const bundledLibDir = getRuntimeResourcePath('lib');
-        const pathEntries = fs.existsSync(bundledLibDir) ? [bundledLibDir] : [];
+        const pathEntries: string[] = [];
+        try {
+            const { ffmpegPath } = await resolveFfmpegBinaryPaths();
+            pathEntries.push(path.dirname(ffmpegPath));
+        } catch {
+            // 未配置或未检测到 FFmpeg 时保持原有 PATH，学习会话仍可启动
+        }
         pathEntries.push(...existingPath.split(path.delimiter).filter((item) => item.length > 0));
         const mergedPath = Array.from(new Set(pathEntries)).join(path.delimiter);
 

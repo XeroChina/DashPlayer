@@ -1,14 +1,14 @@
 /**
  * FFmpeg 来源模式。
  *
- * - `bundled`：使用应用内置（随安装包分发）的 ffmpeg/ffprobe；
- * - `auto`：自动检测系统安装的 ffmpeg，检测到可用版本时优先使用，否则使用内置；
+ * 应用不再内置 FFmpeg，需使用系统已安装的 ffmpeg 或用户手动指定的 ffmpeg：
+ * - `auto`：自动检测系统安装的 ffmpeg；
  * - `custom`：使用用户手动指定的 ffmpeg 可执行文件（需与 ffprobe 同目录）。
  */
-export type FfmpegSourceMode = 'bundled' | 'auto' | 'custom';
+export type FfmpegSourceMode = 'auto' | 'custom';
 
 /** FFmpeg 来源模式的全部合法取值。 */
-export const FFMPEG_SOURCE_MODES: readonly FfmpegSourceMode[] = ['bundled', 'auto', 'custom'];
+export const FFMPEG_SOURCE_MODES: readonly FfmpegSourceMode[] = ['auto', 'custom'];
 
 /**
  * 单个 ffmpeg 候选可执行文件的校验结果。
@@ -36,7 +36,7 @@ export interface FfmpegEffectivePaths {
     ffprobePath: string;
     /** 生效来源。 */
     source: FfmpegSourceMode;
-    /** 系统 ffmpeg 的版本号原文；使用内置或未探测时为 null。 */
+    /** 系统 ffmpeg 的版本号原文；未探测时为 null。 */
     version: string | null;
 }
 
@@ -50,16 +50,14 @@ export interface FfmpegSettingDetailVO {
     path: string;
     /** 应用要求的最低 FFmpeg 版本。 */
     minimumVersion: string;
-    /** 当前生效的二进制路径；custom 配置不可用时为 null。 */
+    /** 当前生效的二进制路径；不可用时为 null。 */
     effective: FfmpegEffectivePaths | null;
-    /** 当前生效路径不可用时的错误信息。 */
+    /** 当前不可用时的错误信息与安装指引。 */
     effectiveError: string | null;
-    /** 内置 ffmpeg 的版本号；未安装或探测失败时为 null。 */
-    bundledVersion: string | null;
     /** 自动检测系统 ffmpeg 的结果；未检测到候选时为 null。 */
     detected: FfmpegCandidateCheck | null;
-    /** auto 模式未命中系统 ffmpeg 或检测失败时的回退提示。 */
-    warning: string | null;
+    /** FFmpeg 官方下载地址，引导用户自行安装。 */
+    downloadUrl: string;
 }
 
 /**

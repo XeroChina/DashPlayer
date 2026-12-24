@@ -479,16 +479,15 @@
         },
         "ffmpeg": {
             "title": "FFmpeg engine",
-            "description": "Media processing relies on FFmpeg. You can reuse the system-installed ffmpeg (minimum version {{minVersion}}, with ffprobe in the same folder and libx264, aac, libmp3lame encoders), or use the bundled version.",
+            "description": "Media processing relies on FFmpeg, which is no longer bundled. Install or reuse the system ffmpeg: version {{minVersion}} or newer, with ffprobe in the same folder and the libx264, aac, libmp3lame encoders.",
             "checking": "Checking FFmpeg…",
             "current": "Active: {{source}} · {{version}}",
+            "notConfigured": "No usable FFmpeg detected",
             "source": {
-                "bundled": "Bundled",
                 "auto": "System (auto-detected)",
                 "custom": "Custom path"
             },
             "mode": {
-                "bundled": "Bundled",
                 "auto": "Auto-detect system",
                 "custom": "Custom path"
             },
@@ -496,9 +495,9 @@
             "detect": "Detect again",
             "save": "Save",
             "saved": "FFmpeg settings saved",
+            "download": "Download FFmpeg",
             "pathPlaceholder": "Choose the ffmpeg executable",
             "effectivePath": "Active path",
-            "bundledVersion": "Bundled version",
             "detectedPath": "Auto-detected"
         },
         "pack": {

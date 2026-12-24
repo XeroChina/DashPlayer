@@ -244,37 +244,6 @@ const isLlamaRuntimeReady = (runtimeDir, executableName, dependencyPrefixes) => 
         && dependencyPrefixes.every((prefix) => entries.some((entry) => entry.startsWith(prefix)));
 };
 
-const ffmpegUrls = {
-    ffmpeg: {
-        darwin: {
-            arm64: 'https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/snapshot/ffmpeg.zip',
-            x64: 'https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/snapshot/ffmpeg.zip',
-        },
-        linux: {
-            arm64: 'https://ffmpeg.martin-riedl.de/redirect/latest/linux/arm64/snapshot/ffmpeg.zip',
-            x64: 'https://ffmpeg.martin-riedl.de/redirect/latest/linux/amd64/snapshot/ffmpeg.zip',
-        },
-        win32: {
-            x64: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip',
-            arm64: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-winarm64-gpl.zip',
-        }
-    },
-    ffprobe: {
-        darwin: {
-            arm64: 'https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/snapshot/ffprobe.zip',
-            x64: 'https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/snapshot/ffprobe.zip',
-        },
-        linux: {
-            arm64: 'https://ffmpeg.martin-riedl.de/redirect/latest/linux/arm64/snapshot/ffprobe.zip',
-            x64: 'https://ffmpeg.martin-riedl.de/redirect/latest/linux/amd64/snapshot/ffprobe.zip',
-        },
-        win32: {
-            x64: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip',
-            arm64: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-winarm64-gpl.zip',
-        }
-    }
-};
-
 ////////////////////
 setProxy();
 const dir = path.join(process.cwd(), 'lib');
@@ -283,6 +252,16 @@ mkdirp(dir);
 const platform = process.env.npm_config_platform || os.platform()
 const arch = process.env.npm_config_arch || os.arch()
 
+// 应用不再内置 FFmpeg（改为使用系统已安装或用户手动指定的 ffmpeg），
+// 清理历史下载遗留，避免旧的 lib/ffmpeg、lib/ffprobe 仍被 extraResource 打进安装包
+for (const tool of ['ffmpeg', 'ffprobe']) {
+    const legacyPath = path.join(dir, platform === 'win32' ? `${tool}.exe` : tool);
+    if (fs.existsSync(legacyPath)) {
+        fs.rmSync(legacyPath, { force: true });
+        console.info(chalk.gray(`🧹 Removed legacy bundled binary: ${legacyPath}`));
+    }
+}
+
 /**
  * llama.cpp 官方包的动态库命名：unix 系带 lib 前缀，Windows 不带。
  * isLlamaRuntimeReady 与安装后校验共用同一份按平台计算的清单。
@@ -290,32 +269,6 @@ const arch = process.env.npm_config_arch || os.arch()
 const llamaDependencyPrefixesFor = (platform) => platform === 'win32'
     ? ['mtmd', 'llama-common', 'llama-server-impl']
     : ['libmtmd', 'libllama-common', 'libllama-server-impl'];
-
-{
-    // ffmpeg / ffprobe：Windows 共享同一份 zip 包，按下载地址分组避免重复下载与解压
-    const binaries = ['ffmpeg', 'ffprobe'];
-    const targetsByUrl = new Map();
-    for (const tool of binaries) {
-        const file = platform === 'win32' ? `${tool}.exe` : tool;
-        const res = await verifyExistence({ dir, file });
-        if (res !== 'need_download') continue;
-
-        const downloadUrl = ffmpegUrls[tool]?.[platform]?.[arch];
-        if (!downloadUrl) {
-            throw new Error(`Unsupported platform/arch for ${tool}: ${platform}/${arch}`);
-        }
-        const targets = targetsByUrl.get(downloadUrl) ?? [];
-        targets.push({
-            outputPath: path.join(dir, file),
-            binaryNameCandidates: [file],
-        });
-        targetsByUrl.set(downloadUrl, targets);
-    }
-
-    for (const [url, targets] of targetsByUrl) {
-        await downloadAndExtractBinariesFromArchive({ url, targets });
-    }
-}
 
 {
     // sherpa-onnx 离线 TTS CLI（字幕识别已全面迁移至 whisper.cpp parakeet-cli，仅保留语音合成）

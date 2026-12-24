@@ -4,6 +4,8 @@ import os from 'os';
 import path from 'path';
 import FfmpegGatewayImpl from '@/backend/infrastructure/media/ffmpeg/FfmpegGatewayImpl';
 import { FfmpegProcessRunner } from '@/backend/infrastructure/media/ffmpeg/FfmpegProcessRunner';
+import { detectSystemFfmpeg } from '@/backend/infrastructure/media/ffmpeg/FfmpegBinaryResolver';
+import type { FfmpegBinaryPaths } from '@/backend/infrastructure/media/ffmpeg/FfmpegBinaryResolver';
 
 vi.mock('@/backend/infrastructure/logger', () => ({
     getMainLogger: () => ({
@@ -14,24 +16,11 @@ vi.mock('@/backend/infrastructure/logger', () => ({
     }),
 }));
 
-// 冒烟测试直接使用仓库 lib/ 下的真实二进制，路径解析与开发模式一致。
-vi.mock('@/backend/utils/runtimeEnv', () => ({
-    getRuntimeResourcePath: (...segments: string[]) => path.resolve(...segments),
-    getEnvironmentConfigName: (baseName: string) => baseName,
-}));
-
-vi.mock('@/backend/infrastructure/media/ffmpeg/FfmpegBinaryResolver', () => ({
-    resolveFfmpegBinaryPaths: async () => ({
-        ffmpegPath: path.resolve('lib', 'ffmpeg'),
-        ffprobePath: path.resolve('lib', 'ffprobe'),
-        source: 'bundled',
-        version: null,
-    }),
-}));
-
-const ffmpegPath = path.resolve('lib', 'ffmpeg');
-const ffprobePath = path.resolve('lib', 'ffprobe');
-const binariesReady = fs.existsSync(ffmpegPath) && fs.existsSync(ffprobePath);
+// 应用不再随包分发 ffmpeg，冒烟测试探测系统已安装的可用 ffmpeg；未安装时整组跳过。
+const detected = await detectSystemFfmpeg();
+const ffmpegPath = detected?.ok ? detected.path : '';
+const ffprobePath = detected?.ok && detected.ffprobePath ? detected.ffprobePath : '';
+const binariesReady = ffmpegPath.length > 0 && ffprobePath.length > 0;
 
 /** 用真实子进程执行一次命令；fixture 生成与产物探测共用。 */
 async function exec(binaryPath: string, args: string[]): Promise<string> {
@@ -63,7 +52,15 @@ describe.skipIf(!binariesReady)('ffmpeg 网关冒烟测试（真实执行）', (
 
     beforeAll(async () => {
         workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ffmpeg-smoke-'));
-        gateway = new FfmpegGatewayImpl();
+        const resolved: FfmpegBinaryPaths = {
+            ffmpegPath,
+            ffprobePath,
+            source: 'auto',
+            version: detected?.version ?? null,
+        };
+        gateway = new FfmpegGatewayImpl({
+            resolveBinaryPaths: async () => resolved,
+        });
 
         // 用虚拟源现场生成 3 秒测试视频（320x240 h264 + aac），不提交任何媒体文件进仓库。
         // GOP 设为每秒一个关键帧，保证 -c copy 的按时间点切分有落点。

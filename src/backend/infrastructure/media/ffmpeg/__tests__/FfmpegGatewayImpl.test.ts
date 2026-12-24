@@ -25,7 +25,7 @@ vi.mock('@/backend/infrastructure/media/ffmpeg/FfmpegBinaryResolver', () => ({
     resolveFfmpegBinaryPaths: async () => ({
         ffmpegPath: '/bin/ffmpeg',
         ffprobePath: '/bin/ffprobe',
-        source: 'bundled',
+        source: 'auto',
         version: null,
     }),
 }));

@@ -171,6 +171,34 @@ const assertOnnxruntimeVcRuntimePacked = async (packageResult: { platform: strin
 };
 
 /**
+ * 从打包产物中移除历史遗留的内置 ffmpeg/ffprobe。
+ *
+ * 应用现在要求使用系统已安装或用户手动指定的 FFmpeg，不再随包分发；`lib` 目录由
+ * extraResource 整体拷贝，构建机若残留旧文件会一并打进安装包，因此在此兜底清理。
+ *
+ * @param packageResult postPackage 提供的打包结果（平台与产物目录）。
+ */
+const pruneBundledFfmpeg = async (packageResult: { platform: string; outputPaths: string[] }): Promise<void> => {
+    const names = ['ffmpeg', 'ffmpeg.exe', 'ffprobe', 'ffprobe.exe'];
+    for (const outputPath of packageResult.outputPaths) {
+        const resourceDirs = packageResult.platform === 'darwin'
+            ? (await fs.readdir(outputPath))
+                .filter((entry) => entry.endsWith('.app'))
+                .map((entry) => path.join(outputPath, entry, 'Contents', 'Resources'))
+            : [path.join(outputPath, 'resources')];
+        for (const resourceDir of resourceDirs) {
+            for (const name of names) {
+                const target = path.join(resourceDir, 'lib', name);
+                if (await pathExists(target)) {
+                    await fs.rm(target, { force: true });
+                    console.log(`[ffmpeg] 移除随包二进制：${target}`);
+                }
+            }
+        }
+    }
+};
+
+/**
  * 把 mac 打包产物就地重签为有效的 ad-hoc 签名。
  *
  * 背景：未配置 osxSign 时，electron-packager 的产物保留 Electron 预编译二进制的
@@ -565,6 +593,7 @@ const config: ForgeConfig = {
         // 并把 mac 产物重签为有效 ad-hoc 签名（否则 TCC 麦克风授权静默失败，见函数注释）
         postPackage: async (_forgeConfig, packageResult) => {
             await assertOnnxruntimeVcRuntimePacked(packageResult);
+            await pruneBundledFfmpeg(packageResult);
             await adhocResignMacApp(packageResult);
         },
         postMake: async (_forgeConfig, makeResults) => {

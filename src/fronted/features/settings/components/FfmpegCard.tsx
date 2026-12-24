@@ -13,12 +13,14 @@ import type { FfmpegSettingDetailVO, FfmpegSourceMode } from '@/common/contracts
 const formatError = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
- * FFmpeg 引擎设置卡片：选择内置、自动检测系统或手动指定 ffmpeg，并展示当前生效路径与版本。
+ * FFmpeg 引擎设置卡片：自动检测系统 ffmpeg 或手动指定路径，并展示当前生效路径与版本。
+ *
+ * 应用不再内置 ffmpeg，未检测到可用版本时展示安装指令与官方下载入口。
  */
 const FfmpegCard: React.FC = () => {
     const { t } = useTranslation('settings', { keyPrefix: 'resources.ffmpeg' });
     const [detail, setDetail] = useState<FfmpegSettingDetailVO | null>(null);
-    const [mode, setMode] = useState<FfmpegSourceMode>('bundled');
+    const [mode, setMode] = useState<FfmpegSourceMode>('auto');
     const [path, setPath] = useState('');
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
@@ -93,19 +95,18 @@ const FfmpegCard: React.FC = () => {
         );
     }
 
-    const effectiveSource = detail?.effective?.source ?? 'bundled';
-    const effectiveVersion = detail?.effective?.version ?? detail?.bundledVersion ?? '-';
-
     return (
         <div className="space-y-3 text-sm">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <h3 className="ui-body font-medium">{t('title')}</h3>
                 {detail && (
                     <span className="text-xs text-muted-foreground">
-                        {t('current', {
-                            source: t(`source.${effectiveSource}`),
-                            version: effectiveVersion,
-                        })}
+                        {detail.effective
+                            ? t('current', {
+                                source: t(`source.${detail.effective.source}`),
+                                version: detail.effective.version ?? '-',
+                            })
+                            : t('notConfigured')}
                     </span>
                 )}
             </div>
@@ -124,7 +125,6 @@ const FfmpegCard: React.FC = () => {
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="bundled">{t('mode.bundled')}</SelectItem>
                                 <SelectItem value="auto">{t('mode.auto')}</SelectItem>
                                 <SelectItem value="custom">{t('mode.custom')}</SelectItem>
                             </SelectContent>
@@ -173,15 +173,24 @@ const FfmpegCard: React.FC = () => {
                             {t('save')}
                         </Button>
                     </div>
-                    {detail.warning && <p className="text-xs text-destructive">{detail.warning}</p>}
-                    {detail.effectiveError && <p className="text-xs text-destructive">{detail.effectiveError}</p>}
+                    {detail.effectiveError && (
+                        <div className="space-y-2">
+                            <p className="text-xs text-destructive">{detail.effectiveError}</p>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => void settingsApi.openUrl(detail.downloadUrl)}
+                            >
+                                {t('download')}
+                            </Button>
+                        </div>
+                    )}
                     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs text-muted-foreground">
                         <dt>{t('effectivePath')}</dt>
                         <dd className="truncate" title={detail.effective?.ffmpegPath ?? ''}>
                             {detail.effective?.ffmpegPath ?? '-'}
                         </dd>
-                        <dt>{t('bundledVersion')}</dt>
-                        <dd className="truncate">{detail.bundledVersion ?? '-'}</dd>
                         {detail.detected && (
                             <>
                                 <dt>{t('detectedPath')}</dt>

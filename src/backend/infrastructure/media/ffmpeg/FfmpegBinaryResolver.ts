@@ -3,10 +3,12 @@ import fs from 'fs';
 import path from 'path';
 import { FFMPEG_SOURCE_MODES, type FfmpegCandidateCheck, type FfmpegSourceMode } from '@/common/contracts/ffmpeg-setting-vo';
 import { storeGet } from '@/backend/infrastructure/settings/store';
-import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
 
 /** 应用要求的最低 FFmpeg 版本。 */
 export const FFMPEG_MIN_VERSION = '5.0';
+
+/** FFmpeg 官方下载页，系统未安装时引导用户前往下载。 */
+export const FFMPEG_DOWNLOAD_URL = 'https://ffmpeg.org/download.html';
 
 /** 应用运行必须存在的编码器名称。 */
 const REQUIRED_ENCODERS = ['libx264', 'aac', 'libmp3lame'] as const;
@@ -24,7 +26,7 @@ export interface FfmpegBinaryPaths {
     ffprobePath: string;
     /** 实际来源。 */
     source: FfmpegSourceMode;
-    /** 系统 ffmpeg 的版本号原文；使用内置或未探测时为 null。 */
+    /** 系统 ffmpeg 的版本号原文；未探测时为 null。 */
     version: string | null;
 }
 
@@ -42,41 +44,8 @@ interface ParsedFfmpegVersion {
 /** 按「模式 + 路径」缓存解析结果，避免每次执行 ffmpeg 都重新探测。 */
 let cachedResolution: { key: string; promise: Promise<FfmpegBinaryPaths> } | null = null;
 
-/** 内置 ffmpeg 版本探测结果缓存（随安装包分发，运行期不会变化）。 */
-let cachedBundledVersion: Promise<string | null> | null = null;
-
 /** 系统 ffmpeg 自动检测结果缓存。 */
 let cachedDetected: Promise<FfmpegCandidateCheck | null> | null = null;
-
-/**
- * 获取内置 ffmpeg 路径（沿用应用既有约定：不带扩展名，Windows 由子进程解析 .exe）。
- */
-function getBundledFfmpegPath(): string {
-    return getRuntimeResourcePath('lib', 'ffmpeg');
-}
-
-/**
- * 获取内置 ffprobe 路径。
- */
-function getBundledFfprobePath(): string {
-    return getRuntimeResourcePath('lib', 'ffprobe');
-}
-
-/**
- * 补全可执行文件真实路径：原路径不存在时尝试 Windows 下的 .exe 后缀。
- *
- * @param filePath 可执行文件路径（可能不带后缀）。
- * @returns 磁盘上实际存在的路径；都不存在时返回原路径。
- */
-function resolveExistingExecutablePath(filePath: string): string {
-    if (fs.existsSync(filePath)) {
-        return filePath;
-    }
-    if (process.platform === 'win32' && fs.existsSync(`${filePath}.exe`)) {
-        return `${filePath}.exe`;
-    }
-    return filePath;
-}
 
 /**
  * 执行外部命令并返回标准输出文本。
@@ -352,38 +321,22 @@ async function detectSystemFfmpegUncached(): Promise<FfmpegCandidateCheck | null
 }
 
 /**
- * 探测内置 ffmpeg 版本；未安装或执行失败时返回 null。
+ * 构造「找不到可用 FFmpeg」时的用户可读错误信息，包含下载与配置指引。
+ *
+ * @param detected 自动检测结果；未检测到候选时为 null。
+ * @returns 可直接展示给用户的错误文案。
  */
-export async function getBundledFfmpegVersion(): Promise<string | null> {
-    if (!cachedBundledVersion) {
-        cachedBundledVersion = probeBundledFfmpegVersion();
-    }
-    return await cachedBundledVersion;
-}
-
-/**
- * 执行内置 ffmpeg -version 解析版本号。
- */
-async function probeBundledFfmpegVersion(): Promise<string | null> {
-    const executablePath = resolveExistingExecutablePath(getBundledFfmpegPath());
-    if (!fs.existsSync(executablePath)) {
-        return null;
-    }
-    try {
-        const stdout = await runText(executablePath, ['-hide_banner', '-version']);
-        return parseFfmpegVersion(stdout)?.raw ?? null;
-    } catch {
-        return null;
-    }
+export function buildFfmpegUnavailableMessage(detected: FfmpegCandidateCheck | null): string {
+    const reason = detected?.error ? `（检测到的 ffmpeg 不可用：${detected.error}）` : '';
+    return `未找到可用的系统 FFmpeg${reason}。请安装 FFmpeg（最低版本 ${FFMPEG_MIN_VERSION}，需与 ffprobe 放在同一目录，并包含 libx264、aac、libmp3lame 编码器），或在「设置 → 服务与资源 → FFmpeg 引擎」中手动指定 ffmpeg 可执行文件。下载地址：${FFMPEG_DOWNLOAD_URL}`;
 }
 
 /**
  * 按指定模式与配置路径解析一组 FFmpeg 路径。
  *
  * 说明：
- * - `bundled` 直接返回内置路径，不启动子进程；
- * - `auto` 检测到可用系统 ffmpeg 时使用系统版本，否则使用内置；
- * - `custom` 校验失败时显式抛错，不回退内置，避免掩盖用户的错误配置。
+ * - 应用不再内置 FFmpeg，`auto` 模式未检测到可用系统 ffmpeg 时会显式抛错并给出下载指引；
+ * - `custom` 模式校验失败时同样显式抛错，不静默回退，避免掩盖用户的错误配置。
  *
  * @param mode 来源模式。
  * @param configuredPath 手动指定路径（仅 custom 模式使用）。
@@ -396,7 +349,7 @@ export async function resolveFfmpegPathsForMode(
     if (mode === 'custom') {
         const target = configuredPath.trim();
         if (target.length === 0) {
-            throw new Error('未配置自定义 ffmpeg 路径');
+            throw new Error('未配置自定义 ffmpeg 路径，请在「设置 → 服务与资源 → FFmpeg 引擎」中选择 ffmpeg 可执行文件');
         }
         const check = await checkFfmpegExecutable(target);
         if (!check.ok || !check.ffprobePath) {
@@ -410,33 +363,31 @@ export async function resolveFfmpegPathsForMode(
         };
     }
 
-    if (mode === 'auto') {
-        const detected = await detectSystemFfmpeg();
-        if (detected?.ok && detected.ffprobePath) {
-            return {
-                ffmpegPath: detected.path,
-                ffprobePath: detected.ffprobePath,
-                source: 'auto',
-                version: detected.version,
-            };
-        }
+    const detected = await detectSystemFfmpeg();
+    if (detected?.ok && detected.ffprobePath) {
+        return {
+            ffmpegPath: detected.path,
+            ffprobePath: detected.ffprobePath,
+            source: 'auto',
+            version: detected.version,
+        };
     }
-
-    return {
-        ffmpegPath: getBundledFfmpegPath(),
-        ffprobePath: getBundledFfprobePath(),
-        source: 'bundled',
-        version: null,
-    };
+    throw new Error(buildFfmpegUnavailableMessage(detected));
 }
 
 /**
- * 读取设置中的 FFmpeg 来源模式并严格校验合法性。
+ * 读取并归一化设置中的 FFmpeg 来源模式。
+ *
+ * 旧版本曾提供 `bundled`（内置 ffmpeg）模式，现已移除，读到该历史值时按 `auto` 处理；
+ * 其余非法值显式抛错，避免掩盖配置损坏。
  *
  * @param value 设置存储中的原始值。
  * @returns 合法的来源模式。
  */
-function parseStoredSourceMode(value: string): FfmpegSourceMode {
+export function normalizeStoredFfmpegMode(value: string): FfmpegSourceMode {
+    if (value === 'bundled') {
+        return 'auto';
+    }
     if ((FFMPEG_SOURCE_MODES as readonly string[]).includes(value)) {
         return value as FfmpegSourceMode;
     }
@@ -448,10 +399,10 @@ function parseStoredSourceMode(value: string): FfmpegSourceMode {
  *
  * 结果按模式与配置路径缓存；设置变更时由保存流程调用 invalidateFfmpegBinaryCache 清空。
  *
- * @returns 当前生效的二进制路径集合。
+ * @returns 当前生效的二进制路径集合；无可用 FFmpeg 时抛错并附带下载指引。
  */
 export async function resolveFfmpegBinaryPaths(): Promise<FfmpegBinaryPaths> {
-    const mode = parseStoredSourceMode(storeGet('ffmpeg.mode'));
+    const mode = normalizeStoredFfmpegMode(storeGet('ffmpeg.mode'));
     const configuredPath = storeGet('ffmpeg.path').trim();
     const key = `${mode}|${configuredPath}`;
 
