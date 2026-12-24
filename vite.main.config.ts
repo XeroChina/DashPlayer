@@ -24,7 +24,8 @@ export const MAIN_RUNTIME_EXTERNALS: readonly string[] = [
 export default defineConfig({
     build: {
         // https://github.com/electron/forge/issues/3398
-        sourcemap: true,
+        // 生产包不携带 source map：运行与崩溃归因都不依赖它，关闭可减小体积并避免随包泄露源码
+        sourcemap: false,
         target: 'node22',
         rollupOptions: {
             external: [...MAIN_RUNTIME_EXTERNALS],

@@ -1,15 +1,7 @@
 import type { ForgeConfig } from '@electron-forge/shared-types';
-import { MakerSquirrel } from '@electron-forge/maker-squirrel';
-import { MakerDeb } from '@electron-forge/maker-deb';
-import { MakerRpm } from '@electron-forge/maker-rpm';
-import { MakerWix } from '@electron-forge/maker-wix';
-// Forge 官方没有 AppImage maker，使用社区维护的 ReForged 实现（覆盖 Arch/NixOS 等无 deb/rpm 的发行版）
-import { MakerAppImage } from '@reforged/maker-appimage';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
-import MakerDMG from '@electron-forge/maker-dmg';
-import packageJson from './package.json';
 import path from 'node:path';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
@@ -105,6 +97,99 @@ const pruneForeignNativeVariants = async (buildPath: string, platform: string, a
 };
 
 /**
+ * 裁剪随包 node_modules 中不参与运行的文件，降低安装包体积。
+ *
+ * 只删除明确不会在执行期读取的内容：source map、类型声明、TypeScript 源码、
+ * 调试符号与导出库、文档测试目录；@huggingface/transformers 仅保留 Node 入口
+ * 实际引用的两个 bundle，避免把浏览器端 WASM 与 Web bundle 打进桌面应用。
+ * better-sqlite3 运行期只用 lib 与 prebuilds，C++ 源码（deps/src）一并移除。
+ *
+ * @param buildPath 打包暂存目录（应用根目录）。
+ */
+const pruneRuntimePackageJunk = async (buildPath: string): Promise<void> => {
+    const nodeModulesRoot = path.join(buildPath, 'node_modules');
+    if (!await pathExists(nodeModulesRoot)) return;
+
+    const junkDirNames = new Set([
+        'test', 'tests', '__tests__', '__mocks__', 'docs', 'doc',
+        'example', 'examples', 'benchmark', 'benchmarks',
+        '.github', '.circleci', '.vscode', 'coverage',
+    ]);
+    const junkExtensions = new Set([
+        '.map', '.ts', '.tsx', '.mts', '.cts', '.tsbuildinfo',
+        '.pdb', '.lib', '.exp', '.iobj', '.ipdb',
+    ]);
+    const docExtensions = new Set(['.md', '.markdown', '.mdx', '.rst']);
+    const docBaseNames = new Set([
+        'readme', 'changelog', 'changes', 'history', 'contributing',
+        'code_of_conduct', 'authors', 'security',
+    ]);
+
+    const shouldRemoveFile = (name: string): boolean => {
+        const lower = name.toLowerCase();
+        const extension = path.extname(lower);
+        if (junkExtensions.has(extension) || lower.endsWith('.d.ts') || lower.endsWith('.d.mts') || lower.endsWith('.d.cts')) {
+            return true;
+        }
+        const isLegalNotice = /^(license|licence|copying|notice)/.test(lower);
+        if (docExtensions.has(extension) && !isLegalNotice) {
+            return true;
+        }
+        const baseName = docExtensions.has(extension) ? lower.slice(0, -extension.length) : lower;
+        return docBaseNames.has(baseName) && !isLegalNotice;
+    };
+
+    let removedFiles = 0;
+    let removedDirs = 0;
+    const removeEntry = async (target: string): Promise<void> => {
+        const stat = await fs.stat(target);
+        await fs.rm(target, { recursive: stat.isDirectory(), force: true });
+        if (stat.isDirectory()) {
+            removedDirs += 1;
+        } else {
+            removedFiles += 1;
+        }
+    };
+    const walk = async (dir: string): Promise<void> => {
+        for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+            const fullPath = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+                if (junkDirNames.has(entry.name.toLowerCase())) {
+                    await removeEntry(fullPath);
+                    continue;
+                }
+                await walk(fullPath);
+            } else if (entry.isFile() && shouldRemoveFile(entry.name)) {
+                await removeEntry(fullPath);
+            }
+        }
+    };
+    await walk(nodeModulesRoot);
+
+    // better-sqlite3 运行期只加载 lib 与 prebuilds/<platform>-<arch>.node
+    const betterSqliteDir = path.join(nodeModulesRoot, 'better-sqlite3');
+    for (const relative of ['deps', 'src', 'binding.gyp']) {
+        const target = path.join(betterSqliteDir, relative);
+        if (await pathExists(target)) {
+            await removeEntry(target);
+            console.log(`[prune-runtime] 移除 ${path.relative(buildPath, target)}`);
+        }
+    }
+
+    // @huggingface/transformers 在 Node 侧只用 dist/transformers.node.{cjs,mjs}
+    const transformersDist = path.join(nodeModulesRoot, '@huggingface/transformers/dist');
+    if (await pathExists(transformersDist)) {
+        const keepNames = new Set(['transformers.node.cjs', 'transformers.node.mjs']);
+        for (const entry of await fs.readdir(transformersDist)) {
+            if (keepNames.has(entry)) continue;
+            await removeEntry(path.join(transformersDist, entry));
+        }
+    }
+
+    console.log(`[prune-runtime] 移除 ${removedFiles} 个非运行文件、${removedDirs} 个文档/测试目录`);
+};
+
+/**
  * onnxruntime 原生绑定动态依赖的 VC++ 运行库清单（x64）。
  * 与 onnxruntime_binding.node / onnxruntime.dll 的导入表一一对应；升级 onnxruntime 时要重新核对。
  */
@@ -194,6 +279,23 @@ const pruneBundledFfmpeg = async (packageResult: { platform: string; outputPaths
                     console.log(`[ffmpeg] 移除随包二进制：${target}`);
                 }
             }
+        }
+    }
+};
+
+/**
+ * 裁剪 Electron 自带的多语言资源，仅保留应用实际使用的中英文。
+ *
+ * @param packageResult postPackage 提供的打包结果（平台与产物目录）。
+ */
+const pruneElectronLocales = async (packageResult: { platform: string; outputPaths: string[] }): Promise<void> => {
+    const keepLocales = new Set(['en-US.pak', 'zh-CN.pak']);
+    for (const outputPath of packageResult.outputPaths) {
+        const localesDir = path.join(outputPath, 'locales');
+        if (!await pathExists(localesDir)) continue;
+        for (const entry of await fs.readdir(localesDir)) {
+            if (!entry.endsWith('.pak') || keepLocales.has(entry)) continue;
+            await fs.rm(path.join(localesDir, entry), { force: true });
         }
     }
 };
@@ -335,7 +437,7 @@ const moveDirectory = async (src: string, dest: string): Promise<void> => {
  * 把便携版目录打 zip。
  *
  * Windows 用 PowerShell 的 Compress-Archive，其他平台用系统 zip 命令。
- * 打包完成后产物会被追加到 maker 的 artifacts 列表，随正常安装包一起发布。
+ * 打包完成后产物由自定义 maker 返回并交给 publisher 上传。
  *
  * @param portableDir 便携版目录（含 launcher、Program/、portable 标志）。
  * @param outputZip 最终 zip 文件路径。
@@ -368,19 +470,20 @@ const zipPortableDirectory = async (portableDir: string, outputZip: string): Pro
  * @param platform 目标平台（'win32'）。
  * @param arch 目标架构（'x64'）。
  * @param version 应用版本号。
+ * @param appDir electron-packager 输出目录（完整的 Electron 应用目录）。
  * @returns 便携版 zip 路径；未构建（缺少 launcher 等）时返回 null。
  */
-const buildPortableZip = async (platform: string, arch: string, version: string): Promise<string | null> => {
+const buildPortableZip = async (
+    platform: string,
+    arch: string,
+    version: string,
+    appDir: string,
+): Promise<string | null> => {
     // 便携版当前只支持 Windows（launcher 是 .NET 自包含 exe）
     if (platform !== 'win32') {
         return null;
     }
 
-    // electron-packager 输出目录，结构就是完整的应用
-    // electron-packager 输出目录名 = productName || name（package.json 里 productName: "DashPlayer"）
-    const productName = (packageJson as any).productName || packageJson.name;
-    const appDirName = `${productName}-${platform}-${arch}`;
-    const appDir = path.resolve('out', appDirName);
     if (!await pathExists(appDir)) {
         console.log(`[portable] electron-packager 输出目录不存在，跳过便携版：${appDir}`);
         return null;
@@ -431,6 +534,76 @@ const buildPortableZip = async (platform: string, arch: string, version: string)
 
     return zipPath;
 };
+
+/**
+ * 自定义 Forge maker 的最小协议形状。
+ */
+interface PortableZipMaker {
+    /** Forge 用来识别自定义 maker 的标记。 */
+    __isElectronForgeMaker: true;
+    /** maker 名称。 */
+    name: string;
+    /** 支持的平台列表。 */
+    platforms: readonly string[];
+    /** 返回自身副本，Forge 每次构建前调用。 */
+    clone(): PortableZipMaker;
+    /** 构建前准备目标架构配置。 */
+    prepareConfig(targetArch: string): Promise<void>;
+    /** 当前宿主是否支持执行该 maker。 */
+    isSupportedOnCurrentPlatform(): boolean;
+    /** 校验外部二进制依赖。 */
+    ensureExternalBinariesExist(): void;
+    /** 生成并返回产物绝对路径列表。 */
+    make(opts: {
+        dir: string;
+        targetPlatform: string;
+        targetArch: string;
+        packageJSON: { version: string };
+    }): Promise<string[]>;
+}
+
+/**
+ * 自定义 maker：仅产出 Windows 便携版 zip，不再生成 MSI/Squirrel 等安装包。
+ *
+ * 通过实现 Forge maker 协议的鸭子类型对象接入，避免额外引入 maker 基类依赖；
+ * core 通过 `__isElectronForgeMaker` 识别自定义 maker 并调用其生命周期方法。
+ */
+const portableZipMaker: PortableZipMaker = {
+    __isElectronForgeMaker: true,
+    name: 'portable-zip',
+    platforms: ['win32'],
+    clone(): PortableZipMaker {
+        return portableZipMaker;
+    },
+    async prepareConfig(): Promise<void> {
+        // 无需按架构准备额外配置
+    },
+    isSupportedOnCurrentPlatform(): boolean {
+        return process.platform === 'win32';
+    },
+    ensureExternalBinariesExist(): void {
+        // 仅依赖 .NET launcher 产物，由构建流程提前发布
+    },
+    /**
+     * 调用便携版打包逻辑并返回唯一的 zip 产物。
+     *
+     * @param opts Forge 传入的打包上下文，使用其已打包应用目录与版本信息。
+     * @returns 仅包含便携版 zip 的产物路径数组。
+     */
+    async make(opts): Promise<string[]> {
+        const zipPath = await buildPortableZip(
+            opts.targetPlatform,
+            opts.targetArch,
+            opts.packageJSON.version,
+            opts.dir,
+        );
+        if (!zipPath) {
+            throw new Error('便携版 zip 构建失败：未生成产物');
+        }
+        return [zipPath];
+    },
+};
+
 const config: ForgeConfig = {
     packagerConfig: {
         // `@electron-forge/plugin-vite` 默认只打入 `/.vite/**`，
@@ -473,88 +646,13 @@ const config: ForgeConfig = {
             NSMicrophoneUsageDescription: 'DashPlayer 需要使用麦克风录制配音音频。',
         },
         extraResource: ['./drizzle', './lib', './resources'],
-        // Linux 命名统一为不带横杠的 dashplayer：此处 executableName、各 Linux maker 的
-        // name/bin 与 package.json 的 desktopName 必须一致，桌面环境才能把窗口（Wayland
-        // app_id / X11 WM_CLASS）匹配到安装包里的 dashplayer.desktop，否则 Dock 只显示通用占位图标。
+        // 可执行文件命名统一为不带横杠的 dashplayer，与 package.json 的 desktopName 保持一致。
         executableName: 'dashplayer',
         name: 'DashPlayer',
     },
     rebuildConfig: {},
     makers: [
-        new MakerSquirrel({
-            name: 'DashPlayer',
-            // 引导程序解压后才启动安装进程，非静默安装再延迟 4 秒显示动画。
-            // 透明安装窗口按素材原尺寸显示，调整导出尺寸会改变窗口大小。
-            loadingGif: './assets/icons/install.gif',
-            setupIcon: './assets/icons/icon.ico',
-            iconUrl: 'https://raw.githubusercontent.com/XeroChina/DashPlayer/main/assets/icons/icon.ico',
-        }),
-        // 安装窗口按 640 × 500 的背景图定位，高清屏幕使用双倍分辨率素材。
-        // 两个图标的中心与背景箭头中心（320，194）在同一水平线上。
-        new MakerDMG({
-            icon: './assets/icons/icon.icns',
-            format: 'ULFO',
-            background: './assets/dmg/background.png',
-            iconSize: 96,
-            contents: (opts) => [
-                { x: 160, y: 194, type: 'file', path: opts.appPath },
-                { x: 480, y: 194, type: 'link', path: '/Applications' },
-            ],
-        }),
-        new MakerRpm({
-            options: {
-                name: 'dashplayer',
-                bin: 'dashplayer',
-                productName: 'DashPlayer',
-                icon: './assets/icons/icon.png',
-            },
-        }),
-        new MakerDeb({
-            options: {
-                name: 'dashplayer',
-                bin: 'dashplayer',
-                productName: 'DashPlayer',
-                icon: './assets/icons/icon.png',
-            },
-        }),
-        // AppImage：单文件免安装格式，产物命名 DashPlayer-<version>-<arch>.AppImage。
-        // bin 必须与 packagerConfig.executableName 一致，maker 会按它校验打包产物内的可执行文件。
-        // icon 给出 hicolor 多尺寸集合，maker 自动把最大尺寸作为 .DirIcon 默认图标。
-        new MakerAppImage({
-            options: {
-                name: 'dashplayer',
-                bin: 'dashplayer',
-                productName: 'DashPlayer',
-                icon: {
-                    '16x16': './assets/icons/16x16.png',
-                    '24x24': './assets/icons/24x24.png',
-                    '32x32': './assets/icons/32x32.png',
-                    '48x48': './assets/icons/48x48.png',
-                    '64x64': './assets/icons/64x64.png',
-                    '128x128': './assets/icons/128x128.png',
-                    '256x256': './assets/icons/256x256.png',
-                },
-                categories: ['AudioVideo', 'Video'],
-            },
-        }),
-        new MakerWix({
-            name: 'DashPlayer',
-            description: 'A video player for English learning',
-            manufacturer: 'XeroChina',
-            version: packageJson.version,
-            icon: './assets/icons/icon.ico',
-            exe: 'dashplayer.exe',
-            // 固定 UpgradeCode，确保后续版本安装新 .msi 时原地覆盖升级，而不会在系统应用列表里重复安装
-            upgradeCode: '8f3b2c4a-9e1d-4b7a-a6c5-2d8e4f1a7b39',
-            ui: {
-                chooseDirectory: true,
-                // WiX 标准贴图尺寸：background 493×312（左侧品牌视觉 + 右侧纯白文本区），banner 493×58（右侧徽章）
-                images: {
-                    background: path.resolve(__dirname, 'assets/wix/background.bmp'),
-                    banner: path.resolve(__dirname, 'assets/wix/banner.bmp'),
-                },
-            },
-        }),
+        portableZipMaker as unknown as ForgeConfig['makers'][number],
     ],
     plugins: [
         new VitePlugin({
@@ -588,39 +686,15 @@ const config: ForgeConfig = {
         packageAfterCopy: async (_forgeConfig, buildPath, _electronVersion, platform, arch) => {
             await pruneForeignNativeVariants(buildPath, platform, arch);
             await bundleVcRuntimeForOnnxruntime(buildPath, platform, arch);
+            await pruneRuntimePackageJunk(buildPath);
         },
         // asar 打包后校验随包运行库确实进了 app.asar.unpacked（unpack 规则/白名单回归时当场失败），
-        // 并把 mac 产物重签为有效 ad-hoc 签名（否则 TCC 麦克风授权静默失败，见函数注释）
+        // 裁剪 Electron 多语言资源，并清理历史遗留的内置 ffmpeg 与 mac 重签
         postPackage: async (_forgeConfig, packageResult) => {
             await assertOnnxruntimeVcRuntimePacked(packageResult);
             await pruneBundledFfmpeg(packageResult);
+            await pruneElectronLocales(packageResult);
             await adhocResignMacApp(packageResult);
-        },
-        postMake: async (_forgeConfig, makeResults) => {
-            const version = packageJson.version;
-            for (const result of makeResults) {
-                if (result.platform !== 'win32') continue;
-                for (let i = 0; i < result.artifacts.length; i++) {
-                    const oldPath = result.artifacts[i];
-                    if (!oldPath.toLowerCase().endsWith('.msi')) continue;
-                    const dir = path.dirname(oldPath);
-                    const arch = result.arch; // 'x64' | 'ia32' | 'arm64'
-                    const newPath = path.join(dir, `DashPlayer-${version}-${arch}.msi`);
-                    if (oldPath !== newPath) {
-                        await fs.rename(oldPath, newPath);
-                        // 更新 artifacts，确保 Publisher 上传重命名后的文件
-                        result.artifacts[i] = newPath;
-                        console.log(`Renamed MSI: ${oldPath} -> ${newPath}`);
-                    }
-                }
-
-                // 为 Windows 构建便携版 zip，追加到 artifacts 一起发布
-                const portableZip = await buildPortableZip(result.platform, result.arch, version);
-                if (portableZip) {
-                    result.artifacts.push(portableZip);
-                }
-            }
-            return makeResults;
         },
     },
 };
