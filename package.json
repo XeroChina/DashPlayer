@@ -1,7 +1,7 @@
 {
   "name": "dash-player",
   "productName": "DashPlayer",
-  "version": "7.3.0-xero3",
+  "version": "7.3.0-xero4",
   "description": "A video player designed for English learning",
   "main": ".vite/build/main.cjs",
   "desktopName": "dashplayer.desktop",
